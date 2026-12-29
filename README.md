@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/justinchoi929/talic/releases/latest/download/Talic.zip">Download Talic</a></strong> ·
+  <strong><a href="https://github.com/justinchoi929/talic/releases/latest/download/Talic.dmg">Download Talic</a></strong> ·
   <a href="#installation-guide">Installation Guide</a>
 </p>
 
@@ -20,7 +20,7 @@
 
 Requires macOS 13 or later. Works on both Apple silicon and Intel Macs.
 
-1. Unzip `Talic.zip` and drag **Talic.app** to Applications.
+1. Open `Talic.dmg` and drag **Talic** to **Applications**.
 2. Open Talic and click **Get Started**.
 3. In **System Settings → Privacy & Security → Accessibility**, turn on Talic.
 

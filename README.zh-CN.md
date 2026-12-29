@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/justinchoi929/talic/releases/latest/download/Talic.zip">下载 Talic</a></strong> ·
+  <strong><a href="https://github.com/justinchoi929/talic/releases/latest/download/Talic.dmg">下载 Talic</a></strong> ·
   <a href="#安装说明">安装说明</a>
 </p>
 
@@ -20,7 +20,7 @@
 
 macOS 13 及以上版本，支持 Apple 芯片和 Intel 机型。
 
-1. 解压 `Talic.zip`，把 **Talic.app** 拖到「应用程序」。
+1. 打开 `Talic.dmg`，把 **Talic** 拖到右边的「应用程序」文件夹。
 2. 打开 Talic，点「开始使用」。
 3. 在「系统设置 → 隐私与安全性 → 辅助功能」中打开 Talic 的开关。
 
