@@ -1,0 +1,33 @@
+<h1 align="center">Talic</h1>
+
+<p align="center">
+  <a href="README.zh-CN.md">中文</a> · <strong>English</strong>
+</p>
+
+<p align="center">
+  <strong><a href="https://github.com/justinchoi929/talic/releases/latest/download/Talic.zip">Download Talic</a></strong> ·
+  <a href="#installation-guide">Installation Guide</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screens/en/overview-dark.png">
+    <img src="docs/screens/en/overview.png" alt="Recent clips on the left and a preview of the selected image on the right" width="880">
+  </picture>
+</p>
+
+## Installation Guide
+
+Requires macOS 13 or later. Works on both Apple silicon and Intel Macs.
+
+1. Unzip `Talic.zip` and drag **Talic.app** to Applications.
+2. Open Talic and click **Get Started**.
+3. In **System Settings → Privacy & Security → Accessibility**, turn on Talic.
+
+Apple hasn’t notarized Talic. If macOS can’t verify the developer, check the download source and follow [Apple’s guidance](https://support.apple.com/en-us/102445).
+
+## Updates and feedback
+
+When an update is available, click the download icon in the top-right corner of the panel. Click it again to restart and update.
+
+[Report a bug or suggest a feature](https://github.com/justinchoi929/talic/issues)
