@@ -4,9 +4,9 @@ cd "$(dirname "$0")/.."
 mkdir -p .build
 work="$(mktemp -d "$PWD/.build/update-tests.XXXXXXXX")"
 trap 'find "$work" -depth -delete' EXIT
-swiftc -Osize -whole-module-optimization sources/talic/app/Localization.swift sources/talic/updates/*.swift tests/update-fixture/main.swift -o "$work/Talic"
+swiftc -Osize -whole-module-optimization src/app/Localization.swift src/updates/*.swift tests/update-fixture/main.swift -o "$work/Talic"
 cp -R resources/*.lproj "$work/"
-swiftc sources/talic/app/Localization.swift sources/talic/updates/UpdatePackage.swift scripts/update-tool/main.swift -o "$work/UpdateTool"
+swiftc src/app/Localization.swift src/updates/UpdatePackage.swift scripts/update-tool/main.swift -o "$work/UpdateTool"
 public="$("$work/UpdateTool" dev-key "$work/testing.key")"
 identifier="com.lineknit.Talic.Check.$(uuidgen)"
 bundle() {

@@ -4,10 +4,10 @@ cd "$(dirname "$0")/.."
 ./scripts/icon.sh
 mkdir -p .build/development
 app=".build/development/Talic.app"
-swiftc sources/talic/app/Localization.swift sources/talic/updates/UpdatePackage.swift scripts/update-tool/main.swift -o .build/UpdateTool
+swiftc src/app/Localization.swift src/updates/UpdatePackage.swift scripts/update-tool/main.swift -o .build/UpdateTool
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -swift-version 5 -target "$(uname -m)-apple-macosx13.0" -Osize -whole-module-optimization \
-  sources/talic/main.swift sources/talic/*/*.swift -o .build/Talic
+  src/main.swift src/*/*.swift -o .build/Talic
 cp .build/Talic "$app/Contents/MacOS/Talic"
 cp .build/Talic.icns "$app/Contents/Resources/Talic.icns"
 cp LICENSE "$app/Contents/Resources/"

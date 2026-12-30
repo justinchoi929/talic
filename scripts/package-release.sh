@@ -26,7 +26,7 @@ test -f "$key" && test ! -L "$key" || exit 1
 mkdir -p .build/release
 work="$(mktemp -d "$PWD/.build/release/.build.XXXXXXXX")"
 trap 'find "$work" -depth -delete' EXIT
-swiftc sources/talic/app/Localization.swift sources/talic/updates/UpdatePackage.swift scripts/update-tool/main.swift -o "$work/UpdateTool"
+swiftc src/app/Localization.swift src/updates/UpdatePackage.swift scripts/update-tool/main.swift -o "$work/UpdateTool"
 public="$("$work/UpdateTool" public-key "$key")"
 test "$public" = "$(cat resources/UpdatePublicKey.txt)"
 if [[ -f .build/development.key ]] && cmp -s .build/development.key "$key"; then exit 1; fi
@@ -52,7 +52,7 @@ plutil -insert TalicUpdateFeed -string "$feed" "$info"
 plutil -lint "$info"
 for arch in arm64 x86_64; do
     swiftc -sdk "$sdk" -swift-version 5 -target "$arch-apple-macosx13.0" -Osize -whole-module-optimization \
-        -file-prefix-map "$PWD"=. -debug-prefix-map "$PWD"=. sources/talic/main.swift sources/talic/*/*.swift -o "$work/$arch"
+        -file-prefix-map "$PWD"=. -debug-prefix-map "$PWD"=. src/main.swift src/*/*.swift -o "$work/$arch"
     strip -x "$work/$arch"
 done
 exe="$contents/MacOS/Talic"
@@ -63,7 +63,7 @@ if grep -aFq "$HOME/" "$exe"; then echo "可执行文件含本机路径" >&2; ex
 codesign --force --sign "$identity" --timestamp=none --options runtime --entitlements resources/Talic.entitlements "$app"
 codesign --verify --strict --all-architectures --verbose=2 "$app"
 "$work/UpdateTool" sign "$key" "$app" "$work/assets"
-swiftc sources/talic/app/Localization.swift sources/talic/updates/UpdatePackage.swift sources/talic/updates/UpdateInstaller.swift \
+swiftc src/app/Localization.swift src/updates/UpdatePackage.swift src/updates/UpdateInstaller.swift \
     scripts/verify-release/main.swift -o .build/VerifyRelease
 .build/VerifyRelease "$work/assets" "$version" "$build" "$feed"
 ./scripts/package-dmg.sh "$app" "$work/assets/Talic-$version.dmg"

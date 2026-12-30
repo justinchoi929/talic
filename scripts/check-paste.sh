@@ -19,7 +19,7 @@ bundle() {
 }
 swiftc -warnings-as-errors tests/paste-fixture/Receiver.swift -o "$work/Receiver"
 bundle Receiver
-swiftc -warnings-as-errors -whole-module-optimization sources/talic/*/*.swift tests/paste-fixture/main.swift -o "$work/Driver"
+swiftc -warnings-as-errors -whole-module-optimization src/*/*.swift tests/paste-fixture/main.swift -o "$work/Driver"
 cp "$work/Driver" "$work/Untrusted"
 mkdir -p "$work/Untrusted.app/Contents/Resources"
 cp -R resources/*.lproj "$work/"
