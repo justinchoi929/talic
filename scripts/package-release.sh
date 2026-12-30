@@ -60,7 +60,7 @@ lipo -create "$work/arm64" "$work/x86_64" -output "$exe"
 lipo "$exe" -verify_arch arm64 x86_64
 if grep -aFq "$HOME/" "$exe"; then echo "可执行文件含本机路径" >&2; exit 1; fi
 "$work/UpdateTool" check "$app"
-codesign --force --sign "$identity" --timestamp=none --options runtime "$app"
+codesign --force --sign "$identity" --timestamp=none --options runtime --entitlements resources/Talic.entitlements "$app"
 codesign --verify --strict --all-architectures --verbose=2 "$app"
 "$work/UpdateTool" sign "$key" "$app" "$work/assets"
 swiftc sources/talic/app/Localization.swift sources/talic/updates/UpdatePackage.swift sources/talic/updates/UpdateInstaller.swift \

@@ -78,14 +78,14 @@ final class ShotModes: ShotBar {
     var cancel: (() -> Void)?
     private var choices = [ActionButton]()
     private let delay = ShotButton(glyph: "timer", hint: tr("shot.timer"))
+    private let close = ShotButton(glyph: "xmark", hint: ShotAction.cancel.title)
+    private let divider = NSBox()
 
     init() {
-        let step: CGFloat = Localization.isChinese ? 74 : 88
-        let width = step * CGFloat(ShotMode.allCases.count)
-        super.init(frame: CGRect(x: 0, y: 0, width: width + 90, height: 44))
-        for (i, mode) in ShotMode.allCases.enumerated() {
-            let button = ActionButton(mode.title, glyph: mode.icon, help: mode.title)
-            button.frame = CGRect(x: 6 + CGFloat(i)*step, y: 6, width: step-2, height: 32)
+        super.init(frame: .zero)
+        for mode in ShotMode.allCases {
+            let hint = mode.title + (mode == .record ? " (V)" : "")
+            let button = ShotButton(mode.title, glyph: mode.icon, hint: hint)
             button.symbolSize = 13
             button.pointSize = 12.5
             button.radius = 10
@@ -93,8 +93,7 @@ final class ShotModes: ShotBar {
             choices.append(button)
             addSubview(button)
         }
-        separator(width+10, y: 13)
-        delay.frame = CGRect(x: width+16, y: 6, width: 33, height: 32)
+        divider.boxType = .separator
         delay.tap = { [weak self] in
             guard let self else { return }
             let menu = NSMenu()
@@ -103,10 +102,23 @@ final class ShotModes: ShotBar {
             }
             menu.present(at: self.delay)
         }
-        let close = ShotButton(glyph: "xmark", hint: ShotAction.cancel.title)
-        close.frame = delay.frame.offsetBy(dx: 34, dy: 0)
         close.tap = { [weak self] in self?.cancel?() }
-        add(delay, close)
+        add(divider, delay, close)
+    }
+
+    func place(in safe: CGRect) {
+        let normal: CGFloat = Localization.isChinese ? 74 : 88
+        let count = CGFloat(choices.count)
+        let step = safe.width >= normal * count + 90 ? normal : min(46, floor((safe.width - 90) / count))
+        let width = step * count
+        frame = CGRect(x: (safe.midX - (width+90)/2).rounded(), y: safe.minY+8, width: width+90, height: 44)
+        for (i, button) in choices.enumerated() {
+            button.title = step == normal ? ShotMode.allCases[i].title : ""
+            button.frame = CGRect(x: 6 + CGFloat(i)*step, y: 6, width: step-2, height: 32)
+        }
+        divider.frame = CGRect(x: width+10, y: 13, width: 1, height: 18)
+        delay.frame = CGRect(x: width+16, y: 6, width: 33, height: 32)
+        close.frame = delay.frame.offsetBy(dx: 34, dy: 0)
     }
 
     func select(_ mode: ShotMode) {

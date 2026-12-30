@@ -50,6 +50,12 @@ Double-click the selection or press Return to copy. Hover over a markup tool to 
 
 [ImageText.swift](../sources/talic/translation/ImageText.swift) groups OCR lines. [TranslationEngine.swift](../sources/talic/translation/TranslationEngine.swift) uses Apple’s on-device [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) to translate the groups. [ImageTypesetter.swift](../sources/talic/translation/ImageTypesetter.swift) fits the results to the original image. The system may prompt to download languages on first use. Translation from a text history entry and translation on macOS 13 or 14 use the standard macOS Translate popover.
 
+### Screen recording
+
+Choose **Record** from the capture toolbar, or press V before adding annotations to keep the current selection. Pick an area, a window, or the entire screen. System audio and the microphone start off. Click **Record** or press Return, then use the floating controls to pause, resume, or stop. The capture shortcut also stops a recording.
+
+[ScreenRecorder.swift](../sources/talic/recording/ScreenRecorder.swift) closes the screen stream and microphone while paused. [RecordingWriter.swift](../sources/talic/recording/RecordingWriter.swift) writes H.264 at up to 30 fps and [RecordingAudio.swift](../sources/talic/recording/RecordingAudio.swift) combines selected sources into one AAC track. Stopping opens a Save dialog for the MP4. The clipboard stays unchanged.
+
 ### Translate a selection
 
 Press the clipboard shortcut (⌘; by default) with text selected to translate it. Without a selection, the shortcut opens history. The menu bar icon always opens history. Choosing the clipboard icon in the translation panel lets you paste over a selection.
@@ -63,6 +69,7 @@ Press the clipboard shortcut (⌘; by default) with text selected to translate i
 | `make test` | History, search, shortcuts, UI and permissions with isolated data |
 | `make verify` | Both languages, screenshots, benchmarks, app signing, archive integrity and six update scenarios |
 | `make test-paste` | Read a selection from a temporary app, check focus, then paste. It briefly takes focus and uses a separate clipboard. The authorized part is skipped if the test host lacks Accessibility access |
+| `make test-recording` | Requires screen access for the test host. Records only a synthetic window with audio off, pauses, resumes, decodes the MP4 and checks its frames |
 | `make scroll` | Continuous scrolling with up to 10,000 synthetic clips |
 | `make capacity` | Search with nearly 512 MiB of text |
 | `make idle` | Background CPU and memory use over about 53 seconds |
@@ -102,9 +109,12 @@ macOS 会用应用的[代码签名身份](https://developer.apple.com/documentat
 - 按 ⌘'（Command 加单引号）截图，打开的剪贴板面板、菜单和划词译文会留在画面里。点相机则先收起面板，方便截取后面的内容。在「设置 → 截图」可改键，录入时按 Delete 停用。
 - 双击选区或按回车复制。将指针移到标注工具上可查看快捷键。按 M 启用马赛克，再按一次可移动选区。T 识别文字，G 翻译，P 贴图，⌘S 保存 PNG。右键处理历史图片无需屏幕录制权限。在 macOS 15 及以上系统，G 直接在选区内显示译文，空格切换原图与译图。回车、保存和贴图都使用当前所见的图片，双页图标可单独复制译文。
 - [ImageText.swift](../sources/talic/translation/ImageText.swift) 识别文字位置并按段落分组。[TranslationEngine.swift](../sources/talic/translation/TranslationEngine.swift) 使用 Apple 的 [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) 在设备上翻译，初次使用某种语言可能需要下载语言包。[ImageTypesetter.swift](../sources/talic/translation/ImageTypesetter.swift) 按原位置回填。文字历史记录的右键翻译和 macOS 13、14 上的翻译使用系统浮窗。
+- 在截图工具栏点「录屏」，或在标注前按 V 沿用当前选区。支持选区、窗口和全屏。系统声音、麦克风默认关闭。点「开始录制」或按回车后，在控制条暂停、继续或停止。再按一次截图快捷键也可以停止。
+- [ScreenRecorder.swift](../sources/talic/recording/ScreenRecorder.swift) 在暂停时关闭屏幕流和麦克风。[RecordingWriter.swift](../sources/talic/recording/RecordingWriter.swift) 写入最高 30 帧的 H.264 视频，[RecordingAudio.swift](../sources/talic/recording/RecordingAudio.swift) 将选中的音源合成一条 AAC 音轨。停止后选位置保存 MP4，不改动剪贴板。
 - 界面文字放在[中文](../resources/zh-Hans.lproj)和[英文](../resources/en.lproj)资源目录。两份文件的键名和格式占位符顺序应当一致。
 - 在其他应用选中文字后按剪贴板快捷键（默认 ⌘;）可划词翻译，再按一次收起。需要用历史内容替换选区时，点译文窗的剪贴板图标或菜单栏图标。
 - [SelectedText.swift](../sources/talic/translation/SelectedText.swift) 只在按下快捷键时通过辅助功能读取选区，不发送 ⌘C。没有选区、权限不足、来源被忽略或 150 毫秒内没有结果时打开剪贴板。[SelectionTranslation.swift](../sources/talic/translation/SelectionTranslation.swift) 将译文放在选区或鼠标旁边，原应用保留焦点。只有点复制才写入译文。
 - `make verify` 会检查两种语言、生成截图、验证签名和更新回滚。中文截图在 `.build/checks/images/`，英文截图在 `.build/checks/images-en/`。
 - `make test-paste` 会短暂切换到专用接收程序，使用独立剪贴板验证划词、输入焦点和插入位置。测试宿主没有辅助功能权限时，会跳过需要授权的部分。
+- `make test-recording` 需要测试宿主有屏幕录制权限，只录制测试用的纯色窗口，不收音。测试会在暂停时切换颜色，再解码视频检查画面和时长。
 - 滚动、容量和空闲开销分别用 `make scroll`、`make capacity`、`make idle` 测量。更新与回滚测试见[更新机制](updates.md)。

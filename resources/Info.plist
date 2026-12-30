@@ -19,5 +19,6 @@
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSPasteboardUsageDescription</key><string>After you click Get Started, Talic saves new clips on this Mac so you can find and paste them later.</string>
     <key>NSAccessibilityUsageDescription</key><string>Talic reads selected text when you press the shortcut to translate it and sends Command-V when you choose a clip to paste.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Talic uses your microphone during a screen recording only when you turn it on.</string>
 </dict>
 </plist>

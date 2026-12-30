@@ -3,7 +3,7 @@ ifneq (,$(wildcard .build/CommandLineTools/usr/bin/swiftc))
 export DEVELOPER_DIR ?= $(CURDIR)/.build/CommandLineTools
 endif
 
-.PHONY: all app test screenshots bench scroll idle capacity verify test-update test-paste
+.PHONY: all app test screenshots bench scroll idle capacity verify test-update test-paste test-recording
 
 all: app
 
@@ -40,3 +40,6 @@ test-paste:
 
 capacity:
 	./scripts/check.sh --capacity
+
+test-recording:
+	./scripts/check.sh --live-recording

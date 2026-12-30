@@ -4,7 +4,7 @@ import VideoToolbox
 import Vision
 
 enum ShotMode: String, CaseIterable {
-    case area, window, display, scroll
+    case area, window, display, scroll, record
 
     var title: String { tr("shot." + rawValue) }
     var icon: String {
@@ -13,6 +13,7 @@ enum ShotMode: String, CaseIterable {
         case .window: return "macwindow"
         case .display: return "display"
         case .scroll: return "arrow.up.and.down.square"
+        case .record: return "video"
         }
     }
 }
@@ -67,7 +68,7 @@ enum ShotError: Error {
 
 // 屏幕与窗口都只按需读取一帧。整个流程不落临时图片，也不请求音频。
 enum ShotSource {
-    private static func hiddenApps(_ content: SCShareableContent, _ excluded: Set<String>) -> [SCRunningApplication] {
+    static func hiddenApps(_ content: SCShareableContent, _ excluded: Set<String>) -> [SCRunningApplication] {
         content.applications.filter {
             $0.processID == getpid() || excluded.contains($0.bundleIdentifier) ||
                 PasteboardIO.passwordApps.contains($0.bundleIdentifier)

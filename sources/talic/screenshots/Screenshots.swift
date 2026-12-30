@@ -23,6 +23,7 @@ final class Screenshots {
     var isScrolling: Bool { scrolling != nil }
     var onError: ((String) -> Void)?
     var onDismiss: (() -> Void)?
+    var onRecord: ((RecordingTarget) -> Void)?
     var makePanel: (CGSize) -> Panel = Panel.init(size:)
     var capture: ([ShotDisplay], Set<String>, Set<CGWindowID>) async throws -> [ShotScene] = ShotSource.scenes
     var translationEngine = TranslationEngine.system
@@ -131,6 +132,12 @@ final class Screenshots {
                 self?.selectWindow(choice, on: screen)
             }
             canvas.onScroll = { [weak self] area, image in self?.startScroll(screen, area, image) }
+            canvas.onRecord = { [weak self] area, window, options in
+                guard let self, let target = RecordingTarget(display: screen, rect: area,
+                                                               window: window, options: options) else { return }
+                self.cancel()
+                self.onRecord?(target)
+            }
         }
         let active = panels.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? panels.first
         active?.makeKeyAndOrderFront(nil)

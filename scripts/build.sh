@@ -34,7 +34,7 @@ identity="${TALIC_SIGN_IDENTITY:-}"
 if [[ -z "$identity" && -e .git ]]; then
   identity="$(git config --local --get talic.signingIdentity || true)"
 fi
-codesign --force --sign "${identity:--}" --timestamp=none --options runtime "$app"
+codesign --force --sign "${identity:--}" --timestamp=none --options runtime --entitlements resources/Talic.entitlements "$app"
 codesign --verify --strict --verbose=2 "$app"
 # 原位重新构建时也更新包目录时间，让访达识别新的图标。
 touch "$app"

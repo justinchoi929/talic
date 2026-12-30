@@ -54,6 +54,8 @@ do {
     try testShortcutSettings()
     try testSelectionTranslation()
     try testScreenshots()
+    try testRecording()
+    if arguments.contains("--live-recording") { try testLiveRecording() }
     try testPasteIntroduction()
     try testUpdates()
     try testTextPages()

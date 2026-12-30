@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import CoreImage
 
-private func shotKey(_ code: UInt16, _ char: String = "", _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+func shotKey(_ code: UInt16, _ char: String = "", _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
     NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
                     context: nil, characters: char, charactersIgnoringModifiers: char, isARepeat: false, keyCode: code)!
 }
@@ -90,7 +90,7 @@ private func testShotSettings(_ preferences: Preferences) throws {
           "停用后可用中文单引号恢复默认截图快捷键")
 }
 
-private func sampleDocument() -> CGImage {
+func sampleDocument() -> CGImage {
     let rep = NSBitmapImageRep(bitmapDataPlanes:nil, pixelsWide: 1000, pixelsHigh: 600,
                                bitsPerSample:8, samplesPerPixel:4, hasAlpha:true, isPlanar:false,
                                colorSpaceName:.deviceRGB, bytesPerRow:0, bitsPerPixel:0)!
@@ -217,7 +217,7 @@ private func testPanelCapture(_ picture: CGImage) throws {
     check(board.changeCount == count, "取消两种截图都不写入剪贴板")
 }
 
-private func shotEvent(_ canvas: ShotCanvas, _ kind: NSEvent.EventType, _ x: CGFloat,
+func shotEvent(_ canvas: ShotCanvas, _ kind: NSEvent.EventType, _ x: CGFloat,
                        _ y: CGFloat, clicks: Int = 1) -> NSEvent {
     NSEvent.mouseEvent(with: kind, location: canvas.convert(CGPoint(x: x, y: y), to:nil),
                        modifierFlags:[], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -225,7 +225,7 @@ private func shotEvent(_ canvas: ShotCanvas, _ kind: NSEvent.EventType, _ x: CGF
                        clickCount: clicks, pressure: 1)!
 }
 
-private func dragShot(_ canvas: ShotCanvas, _ x: CGFloat, _ y: CGFloat, _ x2: CGFloat, _ y2: CGFloat) {
+func dragShot(_ canvas: ShotCanvas, _ x: CGFloat, _ y: CGFloat, _ x2: CGFloat, _ y2: CGFloat) {
     canvas.mouseDown(with:shotEvent(canvas,.leftMouseDown,x,y))
     canvas.mouseDragged(with:shotEvent(canvas,.leftMouseDragged,x2,y2))
     canvas.mouseUp(with:shotEvent(canvas,.leftMouseUp,x2,y2))

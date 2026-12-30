@@ -136,7 +136,7 @@ final class Settings: NSObject, NSWindowDelegate {
 
     private func makeScreenshots(_ pane: SettingsPane) {
         pane.group(86, 163, lines: [163])
-        pane.line(tr("shot.start"), 102, width: 270)
+        pane.line(tr("record.section"), 102, width: 270)
         pane.line(tr("shot.keyHelp"), 126, width: 291, detail: true)
         shotShortcut.frame = CGRect(x: 348, y: 108, width: 136, height: 32)
         shotShortcut.setAccessibilityLabel(tr("shot.changeKey"))
@@ -155,13 +155,13 @@ final class Settings: NSObject, NSWindowDelegate {
         pane.add(shotShortcut, shotGrant, shotStatus)
         let rows = [(tr("shot.keyMode"), tr("shortcut.space")), (tr("shot.keyMove"), "←  ↑  ↓  →"),
                     (tr("shot.keyResult"), tr("shot.doubleClick")), (tr("shot.keyRead"), "T"),
-                    (tr("image.translate"), "G"), (tr("shot.pinAction"), "P")]
-        let steps = rows.indices.map { 265 + CGFloat($0)*33 }
-        pane.group(265, 198, lines: Array(steps.dropFirst()))
+                    (tr("image.translate"), "G"), (tr("shot.pinAction"), "P"), (tr("record.switch"), "V")]
+        let steps = rows.indices.map { 265 + CGFloat($0)*29 }
+        pane.group(265, 203, lines: Array(steps.dropFirst()))
         for ((name, key), y) in zip(rows, steps) {
-            pane.line(name, y+6, width: 288)
+            pane.line(name, y+4, width: 288)
             let caption = label(key, size: 12.5, weight: .medium, color: Ink.second)
-            caption.frame = CGRect(x: 332, y: y+6, width: 151, height: 20)
+            caption.frame = CGRect(x: 332, y: y+4, width: 151, height: 20)
             caption.alignment = .right
             pane.addSubview(caption)
         }

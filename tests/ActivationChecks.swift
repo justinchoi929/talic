@@ -23,7 +23,7 @@ func testShortcutSettings() throws {
     let settings = Settings(prefs: preferences)
     settings.page.layoutSubtreeIfNeeded()
     let navigation = settings.page.subviews.compactMap { $0 as? ActionButton }
-    check(navigation.map(\.title) == (Localization.isChinese ? ["通用", "快捷键", "截图", "存储", "隐私"] : ["General", "Shortcuts", "Screenshots", "Storage", "Privacy"]), "设置按实际功能分组")
+    check(navigation.map(\.title) == (Localization.isChinese ? ["通用", "快捷键", "截图与录屏", "存储", "隐私"] : ["General", "Shortcuts", "Screen Capture", "Storage", "Privacy"]), "设置按实际功能分组")
     check(settings.page.current == .general && !settings.page[.general].isHidden, "默认打开通用")
     let switches = settings.page[.general].subviews.compactMap { $0 as? NSSwitch }
     check(switches.compactMap { $0.accessibilityLabel() }.sorted() == [tr("settings.login"), tr("settings.preview")].sorted(),

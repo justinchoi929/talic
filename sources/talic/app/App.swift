@@ -11,6 +11,8 @@ final class App: NSObject, NSApplicationDelegate {
     let selectionLookup = SelectionLookup()
     private(set) var selectionTranslation: SelectionTranslation?
     let screenshots: Screenshots
+    let recorder = ScreenRecorder()
+    private var quitAfterRecording = false
     private var status: NSStatusItem?
     private var browser: Browser?
     private var settings: Settings?
@@ -28,6 +30,21 @@ final class App: NSObject, NSApplicationDelegate {
         screenshots = Screenshots(prefs: prefs, monitor: monitor, access: shotAccess)
         super.init()
         screenshots.onError = { [weak self] message in self?.error(message) }
+        screenshots.onRecord = { [weak self] target in
+            guard let self else { return }
+            self.dismissSelection()
+            if self.browser?.panel.isVisible == true { self.browser?.dismiss() }
+            self.recorder.start(target, shortcut: self.shotKey.current)
+        }
+        recorder.onError = screenshots.onError
+        recorder.onChange = { [weak self] in
+            guard let self else { return }
+            self.updateStatus()
+            self.refreshCamera()
+            if self.quitAfterRecording && !self.recorder.isActive {
+                NSApp.reply(toApplicationShouldTerminate: true)
+            }
+        }
         screenshots.onDismiss = { [weak self] in
             guard let self, !self.suspended, let browser = self.browser, browser.panel.isVisible else { return }
             // 截图期间切到其他应用时，不把焦点抢回旧面板。
@@ -57,7 +74,8 @@ final class App: NSObject, NSApplicationDelegate {
         hotKey.onFire = { [weak self] in self?.useShortcut() }
         shotKey.onFire = { [weak self] in
             guard let self else { return }
-            if self.screenshots.isActive { self.screenshots.cancel() }
+            if self.recorder.isActive { self.recorder.stop() }
+            else if self.screenshots.isActive { self.screenshots.cancel() }
             else { self.takeScreenshot(fromShortcut: true) }
         }
         _ = hotKey.set(prefs.shortcut)
@@ -75,6 +93,8 @@ final class App: NSObject, NSApplicationDelegate {
                            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(foregroundChanged),
                            name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        center.addObserver(self, selector: #selector(applicationLaunching(_:)),
+                           name: NSWorkspace.willLaunchApplicationNotification, object: nil)
         for note in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willSleepNotification] {
             center.addObserver(self, selector: #selector(sleep), name: note, object: nil)
         }
@@ -91,6 +111,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     private func configure() {
         monitor.excluded = prefs.excluded
+        recorder.excluded = prefs.excluded
         if prefs.enabled, let shortcut = prefs.screenshotShortcut, shortcut != prefs.shortcut {
             _ = shotKey.set(shortcut)
         } else { shotKey.clear() }
@@ -123,6 +144,15 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     private func updateStatus() {
+        if recorder.isActive, recorder.phase != .saving {
+            let paused = recorder.phase == .paused
+            let title = tr(paused ? "record.paused" : "record.active")
+            status?.button?.image = symbol(paused ? "pause.circle" : "record.circle", size: 17,
+                                           color: paused ? .systemOrange : .systemRed)
+            status?.button?.toolTip = tr("menu.tip", title)
+            status?.button?.setAccessibilityLabel(tr("menu.accessibility", title))
+            return
+        }
         let paused = prefs.enabled && prefs.paused
         let title = paused ? tr("menu.paused") : openMethod.title
         status?.button?.image = Artwork.menuIcon(paused: paused)
@@ -143,9 +173,14 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     private func refreshCamera() {
-        let hint = tr("shot.start") + (shotKey.current.map { "  " + $0.title } ?? "")
-        browser?.view.camera.toolTip = hint
-        browser?.view.camera.setAccessibilityLabel(hint)
+        guard let camera = browser?.view.camera else { return }
+        let title = recorder.isActive ? tr(recorder.phase.canCancel ? "record.cancel" : "record.stop") : tr("record.section")
+        let hint = title + (shotKey.current.map { "  " + $0.title } ?? "")
+        camera.glyph = recorder.isActive ? "stop.circle" : "camera"
+        camera.tint = recorder.isActive ? Ink.destructive : nil
+        camera.isEnabled = recorder.phase != .finishing && recorder.phase != .saving
+        camera.toolTip = hint
+        camera.setAccessibilityLabel(hint)
     }
 
     @objc private func menuTracking(_ note: Notification) {
@@ -164,6 +199,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     func takeScreenshot(_ mode: ShotMode = .area, delay: Int = 0, fromShortcut: Bool = false) {
         guard !suspended, prefs.enabled, settings?.recording != true, NSApp.modalWindow == nil else { return }
+        if recorder.isActive { recorder.stop(); return }
         toast?.orderOut(nil)
         // 快捷键只带入正在看的浮窗，截图结束后仍可操作原来的译文或历史。
         let menu = fromShortcut ? openMenu : nil
@@ -191,24 +227,21 @@ final class App: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.command(tr("menu.open"), icon: "clipboard") { [weak self] in self?.show() }
         if prefs.enabled {
-            let shot = NSMenuItem(title: tr("shot.section"), action: nil, keyEquivalent: "")
-            shot.image = NSImage(systemSymbolName: "camera", accessibilityDescription: nil)
-            let actions = NSMenu()
-            for mode in ShotMode.allCases {
-                let keys = mode == .area ? shotKey.current.map { "    " + $0.title } ?? "" : ""
-                actions.command(mode.title + keys, icon: mode.icon) { [weak self] in self?.takeScreenshot(mode) }
+            if recorder.isActive {
+                if recorder.phase.canPause {
+                    let paused = recorder.phase == .paused
+                    menu.command(tr(paused ? "record.resume" : "record.pause"), icon: paused ? "play" : "pause") {
+                        [weak self] in self?.recorder.togglePause()
+                    }
+                }
+                if recorder.phase != .saving && recorder.phase != .finishing {
+                    menu.command(tr(recorder.phase.canCancel ? "record.cancel" : "record.stop"), icon: "stop.circle") {
+                        [weak self] in self?.recorder.stop()
+                    }
+                }
+            } else {
+                addCaptureCommands(to: menu)
             }
-            actions.divider()
-            let timer = NSMenuItem(title: tr("shot.timer"), action: nil, keyEquivalent: "")
-            timer.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
-            let delays = NSMenu()
-            for seconds in [3, 5, 10] {
-                delays.command(tr("shot.after", seconds)) { [weak self] in self?.takeScreenshot(delay: seconds) }
-            }
-            timer.submenu = delays
-            actions.addItem(timer)
-            shot.submenu = actions
-            menu.addItem(shot)
             if screenshots.hasPins {
                 menu.command(tr("shot.closePins"), icon: "pin.slash") { [weak self] in self?.screenshots.closePins() }
             }
@@ -221,6 +254,28 @@ final class App: NSObject, NSApplicationDelegate {
         menu.command(tr("menu.settings"), icon: "gearshape", key: ",") { [weak self] in self?.openSettings() }
         menu.command(tr("menu.quit"), key: "q") { NSApp.terminate(nil) }
         return menu
+    }
+
+    private func addCaptureCommands(to menu: NSMenu) {
+        let shot = NSMenuItem(title: tr("shot.section"), action: nil, keyEquivalent: "")
+        shot.image = NSImage(systemSymbolName: "camera", accessibilityDescription: nil)
+        let actions = NSMenu()
+        for mode in ShotMode.allCases where mode != .record {
+            let keys = mode == .area ? shotKey.current.map { "    " + $0.title } ?? "" : ""
+            actions.command(mode.title + keys, icon: mode.icon) { [weak self] in self?.takeScreenshot(mode) }
+        }
+        actions.divider()
+        let timer = NSMenuItem(title: tr("shot.timer"), action: nil, keyEquivalent: "")
+        timer.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
+        let delays = NSMenu()
+        for seconds in [3, 5, 10] {
+            delays.command(tr("shot.after", seconds)) { [weak self] in self?.takeScreenshot(delay: seconds) }
+        }
+        timer.submenu = delays
+        actions.addItem(timer)
+        shot.submenu = actions
+        menu.addItem(shot)
+        menu.command(tr("record.menu"), icon: ShotMode.record.icon) { [weak self] in self?.takeScreenshot(.record) }
     }
 
     private func togglePause() {
@@ -281,6 +336,13 @@ final class App: NSObject, NSApplicationDelegate {
         selectionLookup.cancel()
         selectionTranslation?.dismiss()
         selectionTranslation = nil
+    }
+
+    @objc private func applicationLaunching(_ note: Notification) {
+        guard recorder.isActive,
+              let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              let bundle = app.bundleIdentifier else { return }
+        recorder.applicationLaunching(bundle)
     }
 
     @objc private func foregroundChanged() {
@@ -436,6 +498,7 @@ final class App: NSObject, NSApplicationDelegate {
     @objc private func screensChanged() {
         dismissSelection()
         if screenshots.isActive { screenshots.cancel() }
+        recorder.screensChanged()
     }
 
     @objc private func spaceChanged() {
@@ -447,6 +510,7 @@ final class App: NSObject, NSApplicationDelegate {
         suspended = true
         dismissSelection()
         screenshots.cancel()
+        recorder.stop()
         screenshots.closePins()
         expirationTimer?.invalidate()
         monitor.stop()
@@ -462,6 +526,13 @@ final class App: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         show()
         return true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard recorder.isActive else { return .terminateNow }
+        quitAfterRecording = true
+        recorder.stop()
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {

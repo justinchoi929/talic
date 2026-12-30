@@ -7,7 +7,7 @@ enum SettingsSection: Int, CaseIterable {
         switch self {
         case .general: return tr("settings.general")
         case .shortcuts: return tr("settings.shortcuts")
-        case .screenshots: return tr("shot.section")
+        case .screenshots: return tr("record.section")
         case .storage: return tr("settings.storage")
         case .privacy: return tr("settings.privacy")
         }

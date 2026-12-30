@@ -19,8 +19,8 @@
 
 - 默认开发构建只检查应用旁边的 `Updates/latest.json`，打开历史时最多每分钟查一次。开发缓存放在旁边的 `.talic-cache`。没有本地包时保持安静。
 - 下载版使用 [latest.json](https://github.com/lineknit/talic/releases/latest/download/latest.json) 和打包时固定的更新公钥。自定义开发构建可以用 `TALIC_UPDATE_FEED` 和 `TALIC_UPDATE_PUBLIC_KEY` 指定相应的 HTTPS 清单地址及 Base64 公钥。配置后每次运行期间只在打开历史时按需检查，自动检查间隔至少六小时。重试由用户触发。
-- 网络传输使用独立的临时会话。只请求清单和同目录下的压缩包。通用发布包以版本号命名，例如 `Talic-0.1.1.zip`。无版本的通用开发包和单架构测试包沿用旧命名规则。README 的[下载入口](https://github.com/lineknit/talic/releases/download/v0.1.1/Talic-0.1.1.dmg)指向同一版本的 DMG。请求不附带历史、查询内容、来源应用列表或账号凭据。服务端仍会看到正常网络连接信息。
-- `CFBundleVersion` 是递增的内部构建号。开发构建没有设置 `CFBundleShortVersionString`。0.1.0 的构建号是 1，0.1.1 的构建号是 2。
+- 网络传输使用独立的临时会话。只请求清单和同目录下的压缩包。通用发布包以版本号命名，例如 `Talic-0.2.0.zip`。无版本的通用开发包和单架构测试包沿用旧命名规则。README 的[下载入口](https://github.com/lineknit/talic/releases/download/v0.2.0/Talic-0.2.0.dmg)指向同一版本的 DMG。请求不附带历史、查询内容、来源应用列表或账号凭据。服务端仍会看到正常网络连接信息。
+- `CFBundleVersion` 是递增的内部构建号。开发构建没有设置 `CFBundleShortVersionString`。0.1.0 的构建号是 1，0.1.1 的构建号是 2，0.2.0 的构建号是 3。
 
 ## 校验和替换
 
