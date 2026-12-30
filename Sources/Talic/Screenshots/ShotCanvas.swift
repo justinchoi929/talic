@@ -1,0 +1,525 @@
+import AppKit
+
+// 一块屏幕对应一张冻结画布。外部只收到最终裁切结果，取消不产生任何输出。
+final class ShotCanvas: TopView, NSTextFieldDelegate {
+    let image: ShotImage
+    let modes = ShotModes()
+    let toolbar = ShotTools()
+    let hint = ShotHint()
+    private let windows: [ShotWindow]
+    private let topInset: CGFloat
+    private let canPickScreen: Bool
+    private var safeFrame: CGRect {
+        CGRect(x: 10, y: topInset, width: bounds.width-20, height: bounds.height-topInset-12)
+    }
+    private var hover: ShotWindow?
+    private(set) var mode: ShotMode = .area
+    private(set) var area: CGRect?
+    private(set) var marks = [ShotMark]()
+    private var undone = [ShotMark]()
+    private var draft: ShotMark?
+    private(set) var field: NSTextField?
+    private(set) var translation: ImageTranslationView?
+    private var cursor: CGPoint?
+    private var tracking: NSTrackingArea?
+    private var preferTop = false
+    private var drag: Drag?
+    private enum Drag {
+        case create(CGPoint), move(CGRect, CGPoint), resize(CGRect, ShotHandle), draw
+    }
+
+    var chooseMode: ((ShotMode) -> Void)?
+    var onWindow: ((ShotWindow) -> Void)?
+    var onScroll: ((CGRect, CGImage) -> Void)?
+    var onDelay: ((Int) -> Void)?
+    var onCancel: (() -> Void)?
+    var onFinish: ((ShotAction, CGImage, CGRect) -> Void)?
+    var onFocus: (() -> Void)?
+    var onFailure: ((String) -> Void)?
+    var busy = false {
+        didSet {
+            if busy { drag = nil; hint.hide() }
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    init(size: CGSize, image: ShotImage, windows: [ShotWindow] = [], topInset: CGFloat = 12,
+         canPickScreen: Bool = true) {
+        self.image = image
+        self.windows = windows
+        self.topInset = topInset
+        self.canPickScreen = canPickScreen
+        super.init(frame: NSRect(origin: .zero, size: size))
+        add(modes, toolbar, hint)
+        modes.choose = { [weak self] mode in self?.requestMode(mode) }
+        modes.later = { [weak self] delay in self?.onDelay?(delay) }
+        modes.cancel = { [weak self] in self?.onCancel?() }
+        toolbar.action = { [weak self] in self?.perform($0) }
+        toolbar.toolChanged = { [weak self] in
+            self?.commitText()
+            self?.redraw()
+        }
+        setAccessibilityLabel(tr("shot.start"))
+        modes.select(mode)
+        redraw()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func showHint(for button: ShotButton) {
+        guard !busy, drag == nil else { return }
+        let bar: ShotBar = translation?.bar ?? (area == nil ? modes : toolbar)
+        hint.show(for: button, in: bar, within: safeFrame)
+    }
+
+    override func updateTrackingAreas() {
+        if let tracking { removeTrackingArea(tracking) }
+        let region = NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited,
+                                    .inVisibleRect, .enabledDuringMouseDrag], owner: self)
+        tracking = region
+        addTrackingArea(region)
+        super.updateTrackingAreas()
+    }
+
+    private func requestMode(_ target: ShotMode) {
+        window?.makeKey()
+        onFocus?()
+        if let chooseMode { chooseMode(target) } else { select(target) }
+    }
+
+    func select(_ target: ShotMode) {
+        endTranslation()
+        mode = target
+        modes.select(target)
+        hover = nil
+        cursor = nil
+        drag = nil
+        area = target == .display ? image.frame : nil
+        toolbar.tool = nil
+        clearMarks()
+        redraw()
+    }
+
+    func resetOtherScreen() {
+        if area != nil || hover != nil { select(.area) }
+    }
+
+    func translate(_ image: CGImage, with translator: TranslationEngine) -> ImageTranslationView? {
+        guard let area, translation == nil else { return nil }
+        let view = ImageTranslationView(image: image, area: area, bounds: bounds, safeFrame: safeFrame, translator: translator)
+        translation = view
+        addSubview(view, positioned: .below, relativeTo: hint)
+        window?.makeFirstResponder(view)
+        NSCursor.arrow.set()
+        redraw()
+        return view
+    }
+
+    func endTranslation() {
+        guard let translation else { return }
+        translation.stop()
+        translation.removeFromSuperview()
+        self.translation = nil
+        window?.makeFirstResponder(self)
+        redraw()
+    }
+
+    private func redraw() {
+        hint.hide()
+        toolbar.canUndo(!marks.isEmpty, redo: !undone.isEmpty)
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        modes.isHidden = !canPickScreen || area != nil || drag != nil || busy
+        toolbar.isHidden = area == nil || drag != nil || busy || translation != nil
+        modes.setFrameOrigin(.init(x: round((bounds.width - modes.frame.width) / 2), y: topInset + 8))
+        if let area {
+            toolbar.place(near: area, inside: safeFrame, above: preferTop)
+        }
+    }
+
+    private func handle(at point: CGPoint) -> ShotHandle? {
+        guard let area else { return nil }
+        let radius = min(6, min(area.width, area.height) / 3)
+        return ShotHandle.allCases.first {
+            let anchor = $0.point(in: area)
+            return abs(point.x-anchor.x) <= radius && abs(point.y-anchor.y) <= radius
+        }
+    }
+
+    private func moveCursor(_ point: CGPoint) {
+        let onControls = (!toolbar.isHidden && toolbar.frame.contains(point)) ||
+                         (!modes.isHidden && modes.frame.contains(point)) || field?.frame.contains(point) == true
+        if onControls || busy { NSCursor.arrow.set(); return }
+        if let handle = handle(at: point) {
+            switch handle {
+            case .top, .bottom: NSCursor.resizeUpDown.set()
+            case .left, .right: NSCursor.resizeLeftRight.set()
+            default: NSCursor.crosshair.set()
+            }
+        } else if let area, area.contains(point) {
+            if toolbar.tool == .text { NSCursor.iBeam.set() }
+            else if toolbar.tool != nil { NSCursor.crosshair.set() }
+            else { NSCursor.openHand.set() }
+        } else { NSCursor.crosshair.set() }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard translation == nil else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        moveCursor(p)
+        guard !busy, area == nil else { return }
+        if let cursor { setNeedsDisplay(loupeRect(cursor)) }
+        cursor = !modes.isHidden && modes.frame.contains(p) ? nil : p
+        if let cursor { setNeedsDisplay(loupeRect(cursor)) }
+        if mode == .window {
+            let next = cursor == nil ? nil : windows.first { $0.rect.contains(p) }
+            if next?.window.windowID != hover?.window.windowID {
+                hover = next
+                needsDisplay = true
+            }
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hint.hide()
+        cursor = nil
+        hover = nil
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        hint.hide()
+        guard !busy, translation == nil else { return }
+        window?.makeKey()
+        onFocus?()
+        commitText()
+        window?.makeFirstResponder(self)
+        let point = convert(event.locationInWindow, from: nil)
+        if let area, event.clickCount == 2, area.contains(point) {
+            perform(.copy)
+            return
+        }
+        guard event.clickCount == 1 else { return }
+        if area == nil, mode == .window {
+            guard let choice = windows.first(where: { $0.rect.contains(point) }) else { return }
+            // 菜单已收起，面板内容也可能刷新，直接从按键时的画面裁切。
+            if choice.window.owningApplication?.processID == getpid() {
+                area = choice.rect.intersection(image.frame)
+                hover = nil
+                redraw()
+            } else { onWindow?(choice) }
+            return
+        }
+        if let area, let edge = handle(at: point) {
+            drag = .resize(area, edge)
+        } else if let area, area.contains(point) {
+            if let tool = toolbar.tool {
+                let mark = ShotMark(tool, from: point, color: toolbar.color, width: toolbar.weight)
+                draft = mark
+                switch tool {
+                case .text: beginText(mark, in: area)
+                case .number:
+                    draft?.text = String(marks.filter { $0.tool == .number }.count + 1)
+                    commitMark()
+                default: drag = .draw
+                }
+            } else {
+                drag = .move(area, point)
+                NSCursor.closedHand.set()
+            }
+        } else if image.frame.contains(point) {
+            drag = .create(point)
+        }
+        redraw()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let drag, !busy else { return }
+        let p = image.frame.clamp(convert(event.locationInWindow, from: nil))
+        cursor = p
+        switch drag {
+        case .create(let start):
+            if area != nil && !marks.isEmpty { clearMarks() }
+            var width = p.x - start.x, height = p.y - start.y
+            if event.modifierFlags.contains(.shift) {
+                let side = min(abs(width), abs(height))
+                width = width < 0 ? -side : side
+                height = height < 0 ? -side : side
+            }
+            area = CGRect(x: start.x, y: start.y, width: width, height: height).standardized
+            toolbar.tool = nil
+        case let .resize(original, edge):
+            area = edge.resizing(original, to: p, within: image.frame)
+        case let .move(original, start):
+            area = original.moved(by: CGPoint(x: p.x-start.x, y: p.y-start.y), within: image.frame)
+        case .draw:
+            guard let area, let previous = draft?.end else { return }
+            let next = area.clamp(p)
+            draft?.extend(to: next, constrained: event.modifierFlags.contains(.shift))
+            if let draft, draft.tool.freehand {
+                // 只更新画笔末端，保留线帽和抗锯齿所需的余量。
+                let pad = ceil(draft.width * 2.5) + 3
+                let segment = CGRect(x: min(previous.x, next.x), y: min(previous.y, next.y),
+                                     width: abs(previous.x-next.x), height: abs(previous.y-next.y))
+                setNeedsDisplay(segment.insetBy(dx: -pad, dy: -pad))
+                return
+            }
+        }
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let drag else { return }
+        if case .draw = drag {
+            mouseDragged(with: event)
+            commitMark()
+        } else if case .create(let start) = drag {
+            let end = convert(event.locationInWindow, from: nil)
+            if start != end { mouseDragged(with: event) }
+        } else { mouseDragged(with: event) }
+        self.drag = nil
+        if let area, area.width < 3 || area.height < 3 { self.area = nil }
+        cursor = nil
+        moveCursor(convert(event.locationInWindow, from: nil))
+        redraw()
+        if mode == .scroll, let area, case .create = drag {
+            guard area.height >= 72, area.width >= 64 else {
+                self.area = nil
+                redraw()
+                return
+            }
+            if let first = image.render(area, marks: [], detach: true) {
+                onScroll?(area, first)
+            }
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if busy { onCancel?(); return }
+        if field != nil { discardText(); return }
+        if toolbar.tool != nil { toolbar.tool = nil; redraw() }
+        else if area != nil { select(canPickScreen ? .area : .display) }
+        else { onCancel?() }
+    }
+
+    private func clearMarks() {
+        discardText()
+        marks.removeAll()
+        undone.removeAll()
+    }
+
+    private func commitMark() {
+        if let draft, draft.isVisible {
+            marks.append(draft)
+            undone.removeAll()
+        }
+        draft = nil
+        redraw()
+    }
+
+    private func beginText(_ mark: ShotMark, in area: CGRect) {
+        let height = ceil(mark.font.pointSize * 1.55)
+        let left = max(area.minX, min(mark.start.x, area.maxX - 62))
+        let top = max(area.minY, min(mark.start.y, area.maxY - height))
+        draft?.points = [CGPoint(x: left, y: top)]
+        let editor = NSTextField(frame: NSRect(x: left-2, y: top-2, width: max(60, area.maxX-left), height: height))
+        editor.isBordered = false
+        editor.backgroundColor = NSColor.black.withAlphaComponent(0.38)
+        editor.textColor = NSColor(hex: mark.ink)
+        editor.font = mark.font
+        editor.focusRingType = .none
+        editor.maximumNumberOfLines = 1
+        editor.cell?.usesSingleLineMode = true
+        editor.cell?.isScrollable = true
+        editor.placeholderString = tr("shot.text")
+        editor.delegate = self
+        field = editor
+        addSubview(editor)
+        window?.makeFirstResponder(editor)
+    }
+
+    private func discardText() {
+        field?.delegate = nil
+        field?.removeFromSuperview()
+        field = nil
+        draft = nil
+        needsDisplay = true
+    }
+
+    private func commitText() {
+        guard let field else { return }
+        draft?.text = field.stringValue
+        field.delegate = nil
+        self.field = nil
+        field.removeFromSuperview()
+        commitMark()
+        window?.makeFirstResponder(self)
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        if let editor = notification.object as? NSTextField, editor === field { commitText() }
+    }
+
+    func perform(_ action: ShotAction) {
+        hint.hide()
+        if action == .cancel { onCancel?(); return }
+        guard !busy, let area, !area.isEmpty, drag == nil else { return }
+        commitText()
+        switch action {
+        case .undo:
+            if let mark = marks.popLast() { undone.append(mark) }
+            redraw()
+        case .redo:
+            if let mark = undone.popLast() { marks.append(mark) }
+            redraw()
+        default:
+            guard let rendered = image.render(area, marks: marks, detach: action == .pin) else {
+                onFailure?(tr("shot.imageError"))
+                return
+            }
+            onFinish?(action, rendered, area)
+        }
+    }
+
+    func key(_ event: NSEvent) -> Bool {
+        hint.hide()
+        if let translation { return translation.key(event) }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if field != nil {
+            if (field?.currentEditor() as? NSTextView)?.hasMarkedText() == true { return false }
+            switch event.keyCode {
+            case 53: discardText(); window?.makeFirstResponder(self); return true
+            case 36, 76: commitText(); return true
+            default: return false
+            }
+        }
+        if event.keyCode == 53 { onCancel?(); return true }
+        guard !busy, drag == nil else { return true }
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if flags == .command || flags == [.command, .shift] {
+            switch key {
+            case "c": perform(.copy)
+            case "s": perform(.save)
+            case "z": perform(flags.contains(.shift) ? .redo : .undo)
+            case "a":
+                area = image.frame
+                redraw()
+            case "w": onCancel?()
+            default: return false
+            }
+            return true
+        }
+        guard flags.isEmpty || flags == .shift else { return false }
+        switch event.keyCode {
+        case 36, 76: perform(.copy)
+        case 49:
+            if area == nil && canPickScreen { requestMode(mode == .area ? .window : .area) }
+            else { preferTop.toggle(); redraw() }
+        case 51: perform(.undo)
+        case 123...126:
+            guard let area else { return true }
+            let step: CGFloat = flags.contains(.shift) ? 10 : 1
+            let dx: CGFloat = event.keyCode == 123 ? -step : (event.keyCode == 124 ? step : 0)
+            let dy: CGFloat = event.keyCode == 126 ? -step : (event.keyCode == 125 ? step : 0)
+            self.area = area.moved(by: .init(x: dx/image.scaleX, y: dy/image.scaleY), within: image.frame)
+            redraw()
+        default:
+            switch key {
+            case "p": perform(.pin)
+            case "t": perform(.read)
+            case "g": perform(.translate)
+            default:
+                guard area != nil, flags.isEmpty, let letter = key?.uppercased(),
+                      let tool = ShotTool.allCases.first(where: { $0.shortcut == letter }) else { return false }
+                if !event.isARepeat { toolbar.tools[tool]?.tap?() }
+            }
+        }
+        return true
+    }
+}
+
+extension ShotCanvas {
+    override func draw(_ dirtyRect: NSRect) {
+        fill(bounds, NSColor(hex: 0x171B24))
+        image.display.draw(in: image.frame, from: .zero, operation: .sourceOver, fraction: 1,
+                           respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
+        let visible = area ?? hover?.rect.intersection(bounds)
+        let shade = NSBezierPath(rect: bounds)
+        shade.windingRule = .evenOdd
+        if let visible, !visible.isEmpty { shade.appendRect(visible) }
+        NSColor.black.withAlphaComponent(0.42).setFill()
+        shade.fill()
+        if translation != nil { return }
+        if let visible, !visible.isEmpty {
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: visible).addClip()
+            image.draw(marks, draft: field == nil ? draft : nil, dirty: dirtyRect)
+            NSGraphicsContext.restoreGraphicsState()
+            outline(visible, .white.withAlphaComponent(0.95), radius: 2, width: 1.5)
+            outline(visible.insetBy(dx: -1, dy: -1), NSColor(hex: 0x287BFF), radius: 3, width: 1.2)
+            if area != nil, drag == nil, !busy {
+                for edge in ShotHandle.allCases {
+                    let p = edge.point(in: visible)
+                    let dot = CGRect(x: p.x-3.5, y: p.y-3.5, width: 7, height: 7)
+                    fill(dot, .white, radius: 2.5)
+                    outline(dot, NSColor(hex: 0x2370EC), radius: 2.5, width: 1)
+                }
+            }
+            if visible.minY > 32 || visible.minX > 10 || visible.width < bounds.width-10 {
+                let pixels = image.pixels(visible)
+                let small = mode == .scroll && (visible.width < 64 || visible.height < 72)
+                let text = small ? tr("shot.enlarge") : "\(Int(pixels.width)) × \(Int(pixels.height))"
+                let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+                let width = textWidth(text, font)+18
+                let box = CGRect(x: min(visible.minX, bounds.width-width-6),
+                                 y: visible.minY >= 33 ? visible.minY-31 : visible.minY+7, width: width, height: 24)
+                if toolbar.isHidden || !box.intersects(toolbar.frame) {
+                    fill(box, NSColor.black.withAlphaComponent(0.72), radius: 8)
+                    drawLine(text, in: box, font: font, color: .white, align: .center)
+                }
+            }
+        }
+        if let cursor, area == nil, mode == .area, !busy, image.frame.contains(cursor) {
+            drawLoupe(at: cursor)
+        }
+        if busy {
+            let box = CGRect(x: bounds.midX-73, y: bounds.midY-18, width: 146, height: 36)
+            fill(box, NSColor.black.withAlphaComponent(0.8), radius: 14)
+            drawLine(tr("shot.busy"), in: box, font: uiFont(13,.medium), color: .white, align: .center)
+        }
+    }
+
+    private func loupeRect(_ p: CGPoint) -> CGRect {
+        CGRect(x: (p.x+110 < bounds.width ? p.x+18 : p.x-108).rounded(),
+               y: (p.y+110 < bounds.height ? p.y+18 : p.y-108).rounded(), width: 90, height: 90)
+    }
+
+    private func drawLoupe(at p: CGPoint) {
+        let x = (p.x-image.frame.minX)*image.scaleX, y = (p.y-image.frame.minY)*image.scaleY
+        let region = CGRect(x: floor(x)-7, y: floor(y)-7, width: 15, height: 15)
+        let source = region.intersection(CGRect(x: 0, y: 0, width: image.original.width, height: image.original.height))
+        guard !source.isEmpty, let closeup = image.original.cropping(to: source) else { return }
+        let box = loupeRect(p)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: box, xRadius: 11, yRadius: 11).addClip()
+        fill(box, .black)
+        let target = CGRect(x: box.minX+(source.minX-region.minX)*6, y: box.minY+(source.minY-region.minY)*6,
+                            width: source.width*6, height: source.height*6)
+        NSImage(cgImage: closeup, size: target.size).draw(in: target, from: .zero, operation: .copy,
+                fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
+        fill(CGRect(x: box.midX-3, y: box.minY, width: 6, height: 90), NSColor.systemBlue.withAlphaComponent(0.26))
+        fill(CGRect(x: box.minX, y: box.midY-3, width: 90, height: 6), NSColor.systemBlue.withAlphaComponent(0.26))
+        outline(box.insetBy(dx: 41.5, dy: 41.5), .white, radius: 0, width: 1)
+        outline(box.insetBy(dx: 40.5, dy: 40.5), .black, radius: 0, width: 1)
+        outline(box, .white.withAlphaComponent(0.92), radius: 11, width: 2)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}

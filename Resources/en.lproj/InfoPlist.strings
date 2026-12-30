@@ -1,0 +1,2 @@
+"NSPasteboardUsageDescription" = "After you click Get Started, Talic saves new clips on this Mac so you can find and paste them later.";
+"NSAccessibilityUsageDescription" = "Talic reads selected text when you press the shortcut to translate it and sends Command-V when you choose a clip to paste.";

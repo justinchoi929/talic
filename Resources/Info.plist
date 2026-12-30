@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>com.lineknit.Talic</string>
+    <key>CFBundleName</key><string>Talic</string>
+    <key>CFBundleDisplayName</key><string>Talic</string>
+    <key>CFBundleExecutable</key><string>Talic</string>
+    <key>CFBundleIconFile</key><string>Talic.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
+    <key>TalicDevelopment</key><true/>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSPasteboardUsageDescription</key><string>After you click Get Started, Talic saves new clips on this Mac so you can find and paste them later.</string>
+    <key>NSAccessibilityUsageDescription</key><string>Talic reads selected text when you press the shortcut to translate it and sends Command-V when you choose a clip to paste.</string>
+</dict>
+</plist>

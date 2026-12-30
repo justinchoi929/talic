@@ -1,0 +1,110 @@
+# Developing Talic
+
+[English](#english) · [中文](#中文) · [README](../README.md)
+
+## English
+
+Install Xcode or the Xcode Command Line Tools with the macOS 14 SDK or later. To build with in-image translation, use Swift 6 and the macOS 15 SDK or later.
+
+```sh
+git clone https://github.com/lineknit/talic.git
+cd talic
+make
+```
+
+Quit any installed copy before opening `.build/development/Talic.app`. Both builds use the same local history and preferences.
+
+Talic runs on macOS 13 or later. Builds made with the macOS 14 SDK use the system Translate popover for images. The build scripts use `swiftc`, `iconutil` and `codesign`. They leave the app in the build directory. The [release build](updates.md) produces a disk image for manual installation and a ZIP for the updater.
+
+When a local toolchain is present in `.build/CommandLineTools`, `make` and the release script use it unless you set `DEVELOPER_DIR`. This affects only the build. To run scripts directly with this toolchain, set `DEVELOPER_DIR="$PWD/.build/CommandLineTools"` for that command.
+
+### Signing local builds
+
+macOS ties Accessibility access to the app’s [code identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). With ad hoc signing, changing the executable can invalidate an earlier grant even if System Settings still shows the switch as on.
+
+If you have a signing identity, use the same one for each build. You can set it for just this checkout.
+
+```sh
+security find-identity -v -p codesigning
+git config --local talic.signingIdentity "<certificate fingerprint>"
+make
+```
+
+`TALIC_SIGN_IDENTITY` overrides this setting for a single build. Without either setting, the build uses ad hoc signing. The build never creates a certificate or changes system trust settings. Keep signing keys out of Git. A local development signature does not provide Apple notarization.
+
+If Quick Paste stops working after a change of signing identity, remove the old Talic entry from **System Settings → Privacy & Security → Accessibility**, add the copy you’re using and allow it. Check **Talic → Settings → General** for **Allowed**.
+
+### Finding your way around
+
+- [App.swift](../Sources/Talic/App/App.swift) owns the menu bar item, shortcut and window lifecycle.
+- [Pasteboard.swift](../Sources/Talic/Clipboard/Pasteboard.swift) reads and writes the clipboard. [Actions.swift](../Sources/Talic/Panel/Actions.swift) coordinates pasting into the original app.
+- [History.swift](../Sources/Talic/Clipboard/History.swift) handles SQLite and retention. [SearchText.swift](../Sources/Talic/Clipboard/SearchText.swift) builds the search index.
+- [BrowserView.swift](../Sources/Talic/Panel/BrowserView.swift), [HistoryList.swift](../Sources/Talic/Panel/HistoryList.swift) and [Preview.swift](../Sources/Talic/Panel/Preview.swift) draw the panel.
+- [Screenshots.swift](../Sources/Talic/Screenshots/Screenshots.swift) manages capture, cancellation and export. [ShotSource.swift](../Sources/Talic/Screenshots/ShotSource.swift) uses ScreenCaptureKit for capture and Vision for text and QR codes. [ShotStrip.swift](../Sources/Talic/Screenshots/ShotStrip.swift) joins overlapping regions as you scroll down.
+- [ShotCanvas.swift](../Sources/Talic/Screenshots/ShotCanvas.swift) handles selection and markup. [ShotImage.swift](../Sources/Talic/Screenshots/ShotImage.swift) renders at the original pixel size. [ShotExtras.swift](../Sources/Talic/Screenshots/ShotExtras.swift) handles pinned images and the system Translate command.
+- [English](../Resources/en.lproj) and [Simplified Chinese](../Resources/zh-Hans.lproj) use the same keys. Keep format placeholders in the same order.
+
+Press ⌘' (Command + apostrophe) to include the clipboard panel, open menus or a translation in a screenshot. Click the camera to hide the panel and capture what's behind it. Change the shortcut in **Settings → Screenshots** or press Delete while recording a shortcut to disable it.
+
+Double-click the selection or press Return to copy. Hover over a markup tool to see its shortcut. Press M to pixelate, then M again to move the selection. T reads text, G translates, P pins, and ⌘S saves a PNG. Existing images can be edited from history without Screen Recording access. On macOS 15 or later, G places translated text directly in the selection. Space switches between the original and translated images. Return, ⌘S and P use the image on screen. The two-sheet icon copies only the translated text.
+
+[ImageText.swift](../Sources/Talic/Translation/ImageText.swift) groups OCR lines. [TranslationEngine.swift](../Sources/Talic/Translation/TranslationEngine.swift) uses Apple’s on-device [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) to translate the groups. [ImageTypesetter.swift](../Sources/Talic/Translation/ImageTypesetter.swift) fits the results to the original image. The system may prompt to download languages on first use. Translation from a text history entry and translation on macOS 13 or 14 use the standard macOS Translate popover.
+
+### Translate a selection
+
+Press the clipboard shortcut (⌘; by default) with text selected to translate it. Without a selection, the shortcut opens history. The menu bar icon always opens history. Choosing the clipboard icon in the translation panel lets you paste over a selection.
+
+[SelectedText.swift](../Sources/Talic/Translation/SelectedText.swift) queries the focused application’s Accessibility selection on demand. It never sends ⌘C. When there’s no permission, the app is excluded, or the read takes more than 150 ms, Talic opens history. [SelectionTranslation.swift](../Sources/Talic/Translation/SelectionTranslation.swift) places the result near the selection or pointer without taking keyboard focus. Press the shortcut again to dismiss it. Only the copy button writes the translation to the clipboard.
+
+### Checks
+
+| Command | What it exercises |
+| --- | --- |
+| `make test` | History, search, shortcuts, UI and permissions with isolated data |
+| `make verify` | Both languages, screenshots, benchmarks, app signing, archive integrity and six update scenarios |
+| `make test-paste` | Read a selection from a temporary app, check focus, then paste. It briefly takes focus and uses a separate clipboard. The authorized part is skipped if the test host lacks Accessibility access |
+| `make scroll` | Continuous scrolling with up to 10,000 synthetic clips |
+| `make capacity` | Search with nearly 512 MiB of text |
+| `make idle` | Background CPU and memory use over about 53 seconds |
+
+To review English screenshots without changing your Mac’s language, run `./Scripts/check.sh -AppleLanguages '(en)' --screens`. Look in `.build/checks/images-en/`. For Chinese, use `'(zh-Hans)'` and `.build/checks/images/`.
+
+## 中文
+
+安装带有 macOS 14 或更高版本 SDK 的 Xcode 或 Xcode 命令行工具。要启用图内翻译，请使用 Swift 6 和 macOS 15 或更高版本的 SDK。
+
+```sh
+git clone https://github.com/lineknit/talic.git
+cd talic
+make
+```
+
+打开 `.build/development/Talic.app` 前先退出已安装的 Talic。两份应用共用本机历史和设置。
+
+Talic 支持 macOS 13 及以上系统。用 macOS 14 SDK 编译时，图片翻译回退到系统文字翻译浮窗。构建脚本只负责本地编译、打包和签名。日常开发不需要 dmgbuild。[下载版](updates.md)提供手动安装用的 DMG，应用内更新使用 ZIP。
+
+本仓库可把命令行工具单独放在 `.build/CommandLineTools`。`make` 和发布脚本会优先使用显式指定的 `DEVELOPER_DIR`，其次使用项目里的工具，最后使用系统默认工具。直接运行其他脚本时，在命令前加 `DEVELOPER_DIR="$PWD/.build/CommandLineTools"` 即可使用项目工具。
+
+### 本机签名
+
+macOS 会用应用的[代码签名身份](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)识别授权对象。使用临时签名时，重新编译可能导致上次的辅助功能授权失效，即使系统里的开关仍然开着。
+
+如果已有开发证书，可以按上方命令把证书指纹写入本仓库的 Git 本地配置。单次构建也可以设置 `TALIC_SIGN_IDENTITY`，它的优先级更高。两者都未设置时使用临时签名。脚本不会创建证书或更改系统信任设置。开发签名仅用于本机，私钥不要提交进 Git。
+
+换签名后无法直接粘贴时，在「系统设置 → 隐私与安全性 → 辅助功能」移除旧条目，重新添加正在使用的 Talic 并打开开关。回到 Talic 的「设置 → 通用」确认显示「已授权」。
+
+### 改代码和测试
+
+- 菜单栏和窗口入口在 [App.swift](../Sources/Talic/App/App.swift)。读取剪贴板和向原应用发送粘贴按键的逻辑在 [Pasteboard.swift](../Sources/Talic/Clipboard/Pasteboard.swift) 和 [Actions.swift](../Sources/Talic/Panel/Actions.swift)。
+- 存储与清理见 [History.swift](../Sources/Talic/Clipboard/History.swift)，拼音索引见 [SearchText.swift](../Sources/Talic/Clipboard/SearchText.swift)。
+- [Screenshots.swift](../Sources/Talic/Screenshots/Screenshots.swift) 管理截图、取消和导出。[ShotSource.swift](../Sources/Talic/Screenshots/ShotSource.swift) 用 ScreenCaptureKit 按需取帧，用 Vision 在本机识别文字和二维码。[ShotStrip.swift](../Sources/Talic/Screenshots/ShotStrip.swift) 按相邻两屏的重叠区域拼接长图。
+- [ShotCanvas.swift](../Sources/Talic/Screenshots/ShotCanvas.swift) 处理框选和标注，[ShotImage.swift](../Sources/Talic/Screenshots/ShotImage.swift) 按原图像素导出。[ShotExtras.swift](../Sources/Talic/Screenshots/ShotExtras.swift) 包含贴图和系统翻译。
+- 按 ⌘'（Command 加单引号）截图，打开的剪贴板面板、菜单和划词译文会留在画面里。点相机则先收起面板，方便截取后面的内容。在「设置 → 截图」可改键，录入时按 Delete 停用。
+- 双击选区或按回车复制。将指针移到标注工具上可查看快捷键。按 M 启用马赛克，再按一次可移动选区。T 识别文字，G 翻译，P 贴图，⌘S 保存 PNG。右键处理历史图片无需屏幕录制权限。在 macOS 15 及以上系统，G 直接在选区内显示译文，空格切换原图与译图。回车、保存和贴图都使用当前所见的图片，双页图标可单独复制译文。
+- [ImageText.swift](../Sources/Talic/Translation/ImageText.swift) 识别文字位置并按段落分组。[TranslationEngine.swift](../Sources/Talic/Translation/TranslationEngine.swift) 使用 Apple 的 [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) 在设备上翻译，初次使用某种语言可能需要下载语言包。[ImageTypesetter.swift](../Sources/Talic/Translation/ImageTypesetter.swift) 按原位置回填。文字历史记录的右键翻译和 macOS 13、14 上的翻译使用系统浮窗。
+- 界面文字放在[中文](../Resources/zh-Hans.lproj)和[英文](../Resources/en.lproj)资源目录。两份文件的键名和格式占位符顺序应当一致。
+- 在其他应用选中文字后按剪贴板快捷键（默认 ⌘;）可划词翻译，再按一次收起。需要用历史内容替换选区时，点译文窗的剪贴板图标或菜单栏图标。
+- [SelectedText.swift](../Sources/Talic/Translation/SelectedText.swift) 只在按下快捷键时通过辅助功能读取选区，不发送 ⌘C。没有选区、权限不足、来源被忽略或 150 毫秒内没有结果时打开剪贴板。[SelectionTranslation.swift](../Sources/Talic/Translation/SelectionTranslation.swift) 将译文放在选区或鼠标旁边，原应用保留焦点。只有点复制才写入译文。
+- `make verify` 会检查两种语言、生成截图、验证签名和更新回滚。中文截图在 `.build/checks/images/`，英文截图在 `.build/checks/images-en/`。
+- `make test-paste` 会短暂切换到专用接收程序，使用独立剪贴板验证划词、输入焦点和插入位置。测试宿主没有辅助功能权限时，会跳过需要授权的部分。
+- 滚动、容量和空闲开销分别用 `make scroll`、`make capacity`、`make idle` 测量。更新与回滚测试见[更新机制](updates.md)。

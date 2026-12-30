@@ -1,0 +1,2 @@
+"NSPasteboardUsageDescription" = "点按「开始使用」后，Talic 会在这台 Mac 上保存新复制的内容，供你搜索和再次粘贴。";
+"NSAccessibilityUsageDescription" = "Talic 会在你按快捷键时读取选中的文字进行翻译，并在你选取剪贴板记录时向原应用发送 ⌘V。";
