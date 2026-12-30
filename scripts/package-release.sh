@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C LANG=C LC_CTYPE=C
 if [[ $# -ne 2 || ! "$1" =~ ^[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}$ || ! "$2" =~ ^[1-9][0-9]*$ ]]; then
-    echo '用法: Scripts/package-release.sh <版本号> <构建号>' >&2
+    echo '用法: scripts/package-release.sh <版本号> <构建号>' >&2
     exit 2
 fi
 version="$1"
@@ -26,22 +26,22 @@ test -f "$key" && test ! -L "$key" || exit 1
 mkdir -p .build/release
 work="$(mktemp -d "$PWD/.build/release/.build.XXXXXXXX")"
 trap 'find "$work" -depth -delete' EXIT
-swiftc Sources/Talic/App/Localization.swift Sources/Talic/Updates/UpdatePackage.swift Scripts/UpdateTool/main.swift -o "$work/UpdateTool"
+swiftc sources/talic/app/Localization.swift sources/talic/updates/UpdatePackage.swift scripts/update-tool/main.swift -o "$work/UpdateTool"
 public="$("$work/UpdateTool" public-key "$key")"
-test "$public" = "$(cat Resources/UpdatePublicKey.txt)"
+test "$public" = "$(cat resources/UpdatePublicKey.txt)"
 if [[ -f .build/development.key ]] && cmp -s .build/development.key "$key"; then exit 1; fi
-./Scripts/icon.sh
+./scripts/icon.sh
 app="$work/Talic.app"
 contents="$app/Contents"
 info="$contents/Info.plist"
 mkdir -p "$contents/MacOS" "$contents/Resources"
-cp Resources/Info.plist "$info"
+cp resources/Info.plist "$info"
 cp .build/Talic.icns "$contents/Resources/"
 cp LICENSE "$contents/Resources/"
 for lang in en zh-Hans; do
     folder="$contents/Resources/$lang.lproj"
     mkdir "$folder"
-    cp "Resources/$lang.lproj/Localizable.strings" "Resources/$lang.lproj/InfoPlist.strings" "$folder/"
+    cp "resources/$lang.lproj/Localizable.strings" "resources/$lang.lproj/InfoPlist.strings" "$folder/"
     plutil -lint "$folder"/*.strings
 done
 plutil -remove TalicDevelopment "$info"
@@ -52,7 +52,7 @@ plutil -insert TalicUpdateFeed -string "$feed" "$info"
 plutil -lint "$info"
 for arch in arm64 x86_64; do
     swiftc -sdk "$sdk" -swift-version 5 -target "$arch-apple-macosx13.0" -Osize -whole-module-optimization \
-        -file-prefix-map "$PWD"=. -debug-prefix-map "$PWD"=. Sources/Talic/main.swift Sources/Talic/*/*.swift -o "$work/$arch"
+        -file-prefix-map "$PWD"=. -debug-prefix-map "$PWD"=. sources/talic/main.swift sources/talic/*/*.swift -o "$work/$arch"
     strip -x "$work/$arch"
 done
 exe="$contents/MacOS/Talic"
@@ -63,10 +63,10 @@ if grep -aFq "$HOME/" "$exe"; then echo "可执行文件含本机路径" >&2; ex
 codesign --force --sign "$identity" --timestamp=none --options runtime "$app"
 codesign --verify --strict --all-architectures --verbose=2 "$app"
 "$work/UpdateTool" sign "$key" "$app" "$work/assets"
-swiftc Sources/Talic/App/Localization.swift Sources/Talic/Updates/UpdatePackage.swift Sources/Talic/Updates/UpdateInstaller.swift \
-    Scripts/VerifyRelease/main.swift -o .build/VerifyRelease
+swiftc sources/talic/app/Localization.swift sources/talic/updates/UpdatePackage.swift sources/talic/updates/UpdateInstaller.swift \
+    scripts/verify-release/main.swift -o .build/VerifyRelease
 .build/VerifyRelease "$work/assets" "$version" "$build" "$feed"
-./Scripts/package-dmg.sh "$app" "$work/assets/Talic-$version.dmg"
+./scripts/package-dmg.sh "$app" "$work/assets/Talic-$version.dmg"
 (
     cd "$work/assets"
     files=("Talic-$version.dmg" "Talic-$version.zip" latest.json)

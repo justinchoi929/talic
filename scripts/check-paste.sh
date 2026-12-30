@@ -17,13 +17,13 @@ bundle() {
     plutil -insert LSUIElement -bool true "$app/Contents/Info.plist"
     codesign --force --sign - --options runtime "$app"
 }
-swiftc -warnings-as-errors Tests/PasteFixture/Receiver.swift -o "$work/Receiver"
+swiftc -warnings-as-errors tests/paste-fixture/Receiver.swift -o "$work/Receiver"
 bundle Receiver
-swiftc -warnings-as-errors -whole-module-optimization Sources/Talic/*/*.swift Tests/PasteFixture/main.swift -o "$work/Driver"
+swiftc -warnings-as-errors -whole-module-optimization sources/talic/*/*.swift tests/paste-fixture/main.swift -o "$work/Driver"
 cp "$work/Driver" "$work/Untrusted"
 mkdir -p "$work/Untrusted.app/Contents/Resources"
-cp -R Resources/*.lproj "$work/"
-cp -R Resources/*.lproj "$work/Untrusted.app/Contents/Resources/"
+cp -R resources/*.lproj "$work/"
+cp -R resources/*.lproj "$work/Untrusted.app/Contents/Resources/"
 bundle Untrusted
 
 # 先用全新标识的应用验证无权限路径，再用测试宿主已有的权限验证跨应用粘贴。

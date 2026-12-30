@@ -2,7 +2,7 @@
 # 从同一个签名应用生成手动安装用的磁盘映像。应用内更新继续读取 ZIP。
 set -euo pipefail
 if [[ $# -ne 2 || "${1##*/}" != Talic.app || "$2" != *.dmg || -e "$2" || -L "$2" ]]; then
-    echo '用法: Scripts/package-dmg.sh <Talic.app> <新文件.dmg>' >&2
+    echo '用法: scripts/package-dmg.sh <Talic.app> <新文件.dmg>' >&2
     exit 2
 fi
 app="$(cd "$1" && pwd -P)"
@@ -22,7 +22,7 @@ cleanup_disk_image() {
     find "$work" -depth -delete
 }
 trap cleanup_disk_image EXIT
-swift Scripts/DiskImage/Background.swift "$work"
+swift scripts/disk-image/Background.swift "$work"
 if [[ -n "${DMGBUILD:-}" ]]; then
     builder=("$DMGBUILD")
 elif command -v dmgbuild >/dev/null; then
@@ -30,7 +30,7 @@ elif command -v dmgbuild >/dev/null; then
 else
     builder=(uvx --from dmgbuild==2.0.0 dmgbuild)
 fi
-"${builder[@]}" -s Scripts/DiskImage/settings.py -D app="$app" -D background="$work/background.png" Talic "$work/Talic.dmg"
+"${builder[@]}" -s scripts/disk-image/settings.py -D app="$app" -D background="$work/background.png" Talic "$work/Talic.dmg"
 hdiutil verify "$work/Talic.dmg"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$volume" "$work/Talic.dmg" >/dev/null
 test "$(readlink "$volume/Applications")" = /Applications

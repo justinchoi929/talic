@@ -35,14 +35,14 @@
 
 `make test-update` 在临时目录创建不同应用标识、独立测试密钥和两份签名样本。实测进程退出、应用替换、重新启动、离线恢复、缓存损坏、应用签名损坏、系统不兼容和启动失败回滚。测试结束时清理这些副本，不启动正式数据目录中的任何组件。
 
-`Scripts/UpdateTool/main.swift` 只提供本地密钥生成、更新配置校验和本地签名。默认构建的临时开发私钥位于被 Git 排除的 `.build/development.key`，不进入应用包。清理该文件会使新生成的开发公钥发生变化。开发密钥仅用于本机验证，不能作为对外发布的信任凭据。
+`scripts/update-tool/main.swift` 只提供本地密钥生成、更新配置校验和本地签名。默认构建的临时开发私钥位于被 Git 排除的 `.build/development.key`，不进入应用包。清理该文件会使新生成的开发公钥发生变化。开发密钥仅用于本机验证，不能作为对外发布的信任凭据。
 
 ## 下载版
 
-在本机运行 `Scripts/package-release.sh <版本号> <构建号>`。只有明确指定版本和构建号才会构建。截图功能需要 macOS 14 或更新的 SDK，图内翻译需要 macOS 15 SDK 和 Swift 6 或更新版本。默认取 `xcrun --show-sdk-path`，可用 `TALIC_SDKROOT` 指定。当前机器使用项目内的 Swift 6.0.3 和 macOS 15.2 SDK 编译两种架构，最低运行系统仍是 macOS 13。目标目录为 `.build/release/<版本号>/`，不会覆盖已经存在的包。
+在本机运行 `scripts/package-release.sh <版本号> <构建号>`。只有明确指定版本和构建号才会构建。截图功能需要 macOS 14 或更新的 SDK，图内翻译需要 macOS 15 SDK 和 Swift 6 或更新版本。默认取 `xcrun --show-sdk-path`，可用 `TALIC_SDKROOT` 指定。当前机器使用项目内的 Swift 6.0.3 和 macOS 15.2 SDK 编译两种架构，最低运行系统仍是 macOS 13。目标目录为 `.build/release/<版本号>/`，不会覆盖已经存在的包。
 
 - 代码签名从 `TALIC_RELEASE_IDENTITY` 或当前 Git 仓库的 `talic.releaseIdentity` 获取。两套应用签名分别用于开发和分发。沿用同一用途的身份有助于保留辅助功能权限。自签名不提供 Apple 公证。
-- 更新清单使用独立的 Ed25519 密钥。发布私钥留在签名机器上，文件权限为 0600。用 `TALIC_RELEASE_UPDATE_KEY` 指定密钥路径。备份私钥时使用加密存储。公钥记录在 `Resources/UpdatePublicKey.txt`，不一致时打包会停止。已发布的客户端只接受原公钥签署的清单。
+- 更新清单使用独立的 Ed25519 密钥。发布私钥留在签名机器上，文件权限为 0600。用 `TALIC_RELEASE_UPDATE_KEY` 指定密钥路径。备份私钥时使用加密存储。公钥记录在 `resources/UpdatePublicKey.txt`，不一致时打包会停止。已发布的客户端只接受原公钥签署的清单。
 - 打包机通过 `DMGBUILD` 指定 dmgbuild 可执行文件，也可使用 PATH 中的 dmgbuild 或 uvx。当前验证版本为 dmgbuild 2.0.0。该依赖只用于制作 DMG。脚本先给通用应用签名，从这同一份应用生成手动安装用的 `Talic-<版本号>.dmg` 和更新用的 `Talic-<版本号>.zip`。挂载磁盘映像后核对文件、签名和 Applications 链接，把各个包和 `latest.json` 的摘要写进 `Talic-<版本号>-sha256.txt`。
 - 首次发布的 0.1.0 只在发现更高构建号时请求固定的 `Talic.zip`。后续构建还会生成指向同一份 ZIP 的 `Talic.zip` 硬链接，发布时一并上传，供 0.1.0 用户升级。更新清单始终使用 `latest.json`，发布页的显示名用 `Talic-<版本号>-latest.json`。
 - 发布时同步更新两份 README 和发布说明的链接，统一使用 `releases/download/v<版本号>/Talic-<版本号>.dmg`。下载按钮的文案不显示版本。

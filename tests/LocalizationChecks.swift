@@ -7,7 +7,7 @@ func testLocalizations() throws {
     if let index = arguments.firstIndex(of: "-AppleLanguages"), index + 1 < arguments.count {
         check(zh == arguments[index + 1].contains("zh-Hans"), "使用指定的应用语言")
     }
-    let root = URL(fileURLWithPath: "Resources", isDirectory: true)
+    let root = URL(fileURLWithPath: "resources", isDirectory: true)
     func table(_ language: String, _ name: String) throws -> [String: String] {
         let path = root.appendingPathComponent("\(language).lproj/\(name).strings")
         let contents = try PropertyListSerialization.propertyList(from: Data(contentsOf: path), format: nil)

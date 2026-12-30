@@ -3,7 +3,7 @@ import CryptoKit
 
 // 从上一构建的角度运行实际更新器。只解压和校验，不启动应用或写入用户缓存。
 func verify(_ directory: URL, version: String, build: Int, feed: URL) throws {
-    let publicKey = try String(contentsOfFile: "Resources/UpdatePublicKey.txt", encoding: .utf8)
+    let publicKey = try String(contentsOfFile: "resources/UpdatePublicKey.txt", encoding: .utf8)
         .trimmingCharacters(in: .whitespacesAndNewlines)
     guard let raw = Data(base64Encoded: publicKey) else { throw UpdateError.configuration }
     let key = try Curve25519.Signing.PublicKey(rawRepresentation: raw)

@@ -8,35 +8,35 @@ endif
 all: app
 
 app:
-	./Scripts/build.sh
+	./scripts/build.sh
 
 test:
-	./Scripts/check.sh
+	./scripts/check.sh
 
 screenshots:
-	./Scripts/check.sh --screens
+	./scripts/check.sh --screens
 
 bench:
-	./Scripts/check.sh --bench
+	./scripts/check.sh --bench
 
 scroll:
-	./Scripts/check.sh --scroll
+	./scripts/check.sh --scroll
 
 idle:
-	./Scripts/check.sh --idle
+	./scripts/check.sh --idle
 
 verify:
-	./Scripts/check.sh -AppleLanguages '(zh-Hans)' --screens --bench
+	./scripts/check.sh -AppleLanguages '(zh-Hans)' --screens --bench
 	.build/checks/TalicChecks -AppleLanguages '(en)' --screens
-	./Scripts/build.sh
-	./Scripts/verify-bundle.sh
-	./Scripts/check-updates.sh
+	./scripts/build.sh
+	./scripts/verify-bundle.sh
+	./scripts/check-updates.sh
 
 test-update:
-	./Scripts/check-updates.sh
+	./scripts/check-updates.sh
 
 test-paste:
-	./Scripts/check-paste.sh
+	./scripts/check-paste.sh
 
 capacity:
-	./Scripts/check.sh --capacity
+	./scripts/check.sh --capacity

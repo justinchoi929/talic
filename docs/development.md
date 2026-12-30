@@ -36,25 +36,25 @@ If Quick Paste stops working after a change of signing identity, remove the old 
 
 ### Finding your way around
 
-- [App.swift](../Sources/Talic/App/App.swift) owns the menu bar item, shortcut and window lifecycle.
-- [Pasteboard.swift](../Sources/Talic/Clipboard/Pasteboard.swift) reads and writes the clipboard. [Actions.swift](../Sources/Talic/Panel/Actions.swift) coordinates pasting into the original app.
-- [History.swift](../Sources/Talic/Clipboard/History.swift) handles SQLite and retention. [SearchText.swift](../Sources/Talic/Clipboard/SearchText.swift) builds the search index.
-- [BrowserView.swift](../Sources/Talic/Panel/BrowserView.swift), [HistoryList.swift](../Sources/Talic/Panel/HistoryList.swift) and [Preview.swift](../Sources/Talic/Panel/Preview.swift) draw the panel.
-- [Screenshots.swift](../Sources/Talic/Screenshots/Screenshots.swift) manages capture, cancellation and export. [ShotSource.swift](../Sources/Talic/Screenshots/ShotSource.swift) uses ScreenCaptureKit for capture and Vision for text and QR codes. [ShotStrip.swift](../Sources/Talic/Screenshots/ShotStrip.swift) joins overlapping regions as you scroll down.
-- [ShotCanvas.swift](../Sources/Talic/Screenshots/ShotCanvas.swift) handles selection and markup. [ShotImage.swift](../Sources/Talic/Screenshots/ShotImage.swift) renders at the original pixel size. [ShotExtras.swift](../Sources/Talic/Screenshots/ShotExtras.swift) handles pinned images and the system Translate command.
-- [English](../Resources/en.lproj) and [Simplified Chinese](../Resources/zh-Hans.lproj) use the same keys. Keep format placeholders in the same order.
+- [App.swift](../sources/talic/app/App.swift) owns the menu bar item, shortcut and window lifecycle.
+- [Pasteboard.swift](../sources/talic/clipboard/Pasteboard.swift) reads and writes the clipboard. [Actions.swift](../sources/talic/panel/Actions.swift) coordinates pasting into the original app.
+- [History.swift](../sources/talic/clipboard/History.swift) handles SQLite and retention. [SearchText.swift](../sources/talic/clipboard/SearchText.swift) builds the search index.
+- [BrowserView.swift](../sources/talic/panel/BrowserView.swift), [HistoryList.swift](../sources/talic/panel/HistoryList.swift) and [Preview.swift](../sources/talic/panel/Preview.swift) draw the panel.
+- [Screenshots.swift](../sources/talic/screenshots/Screenshots.swift) manages capture, cancellation and export. [ShotSource.swift](../sources/talic/screenshots/ShotSource.swift) uses ScreenCaptureKit for capture and Vision for text and QR codes. [ShotStrip.swift](../sources/talic/screenshots/ShotStrip.swift) joins overlapping regions as you scroll down.
+- [ShotCanvas.swift](../sources/talic/screenshots/ShotCanvas.swift) handles selection and markup. [ShotImage.swift](../sources/talic/screenshots/ShotImage.swift) renders at the original pixel size. [ShotExtras.swift](../sources/talic/screenshots/ShotExtras.swift) handles pinned images and the system Translate command.
+- [English](../resources/en.lproj) and [Simplified Chinese](../resources/zh-Hans.lproj) use the same keys. Keep format placeholders in the same order.
 
 Press ⌘' (Command + apostrophe) to include the clipboard panel, open menus or a translation in a screenshot. Click the camera to hide the panel and capture what's behind it. Change the shortcut in **Settings → Screenshots** or press Delete while recording a shortcut to disable it.
 
 Double-click the selection or press Return to copy. Hover over a markup tool to see its shortcut. Press M to pixelate, then M again to move the selection. T reads text, G translates, P pins, and ⌘S saves a PNG. Existing images can be edited from history without Screen Recording access. On macOS 15 or later, G places translated text directly in the selection. Space switches between the original and translated images. Return, ⌘S and P use the image on screen. The two-sheet icon copies only the translated text.
 
-[ImageText.swift](../Sources/Talic/Translation/ImageText.swift) groups OCR lines. [TranslationEngine.swift](../Sources/Talic/Translation/TranslationEngine.swift) uses Apple’s on-device [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) to translate the groups. [ImageTypesetter.swift](../Sources/Talic/Translation/ImageTypesetter.swift) fits the results to the original image. The system may prompt to download languages on first use. Translation from a text history entry and translation on macOS 13 or 14 use the standard macOS Translate popover.
+[ImageText.swift](../sources/talic/translation/ImageText.swift) groups OCR lines. [TranslationEngine.swift](../sources/talic/translation/TranslationEngine.swift) uses Apple’s on-device [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) to translate the groups. [ImageTypesetter.swift](../sources/talic/translation/ImageTypesetter.swift) fits the results to the original image. The system may prompt to download languages on first use. Translation from a text history entry and translation on macOS 13 or 14 use the standard macOS Translate popover.
 
 ### Translate a selection
 
 Press the clipboard shortcut (⌘; by default) with text selected to translate it. Without a selection, the shortcut opens history. The menu bar icon always opens history. Choosing the clipboard icon in the translation panel lets you paste over a selection.
 
-[SelectedText.swift](../Sources/Talic/Translation/SelectedText.swift) queries the focused application’s Accessibility selection on demand. It never sends ⌘C. When there’s no permission, the app is excluded, or the read takes more than 150 ms, Talic opens history. [SelectionTranslation.swift](../Sources/Talic/Translation/SelectionTranslation.swift) places the result near the selection or pointer without taking keyboard focus. Press the shortcut again to dismiss it. Only the copy button writes the translation to the clipboard.
+[SelectedText.swift](../sources/talic/translation/SelectedText.swift) queries the focused application’s Accessibility selection on demand. It never sends ⌘C. When there’s no permission, the app is excluded, or the read takes more than 150 ms, Talic opens history. [SelectionTranslation.swift](../sources/talic/translation/SelectionTranslation.swift) places the result near the selection or pointer without taking keyboard focus. Press the shortcut again to dismiss it. Only the copy button writes the translation to the clipboard.
 
 ### Checks
 
@@ -67,7 +67,7 @@ Press the clipboard shortcut (⌘; by default) with text selected to translate i
 | `make capacity` | Search with nearly 512 MiB of text |
 | `make idle` | Background CPU and memory use over about 53 seconds |
 
-To review English screenshots without changing your Mac’s language, run `./Scripts/check.sh -AppleLanguages '(en)' --screens`. Look in `.build/checks/images-en/`. For Chinese, use `'(zh-Hans)'` and `.build/checks/images/`.
+To review English screenshots without changing your Mac’s language, run `./scripts/check.sh -AppleLanguages '(en)' --screens`. Look in `.build/checks/images-en/`. For Chinese, use `'(zh-Hans)'` and `.build/checks/images/`.
 
 ## 中文
 
@@ -95,16 +95,16 @@ macOS 会用应用的[代码签名身份](https://developer.apple.com/documentat
 
 ### 改代码和测试
 
-- 菜单栏和窗口入口在 [App.swift](../Sources/Talic/App/App.swift)。读取剪贴板和向原应用发送粘贴按键的逻辑在 [Pasteboard.swift](../Sources/Talic/Clipboard/Pasteboard.swift) 和 [Actions.swift](../Sources/Talic/Panel/Actions.swift)。
-- 存储与清理见 [History.swift](../Sources/Talic/Clipboard/History.swift)，拼音索引见 [SearchText.swift](../Sources/Talic/Clipboard/SearchText.swift)。
-- [Screenshots.swift](../Sources/Talic/Screenshots/Screenshots.swift) 管理截图、取消和导出。[ShotSource.swift](../Sources/Talic/Screenshots/ShotSource.swift) 用 ScreenCaptureKit 按需取帧，用 Vision 在本机识别文字和二维码。[ShotStrip.swift](../Sources/Talic/Screenshots/ShotStrip.swift) 按相邻两屏的重叠区域拼接长图。
-- [ShotCanvas.swift](../Sources/Talic/Screenshots/ShotCanvas.swift) 处理框选和标注，[ShotImage.swift](../Sources/Talic/Screenshots/ShotImage.swift) 按原图像素导出。[ShotExtras.swift](../Sources/Talic/Screenshots/ShotExtras.swift) 包含贴图和系统翻译。
+- 菜单栏和窗口入口在 [App.swift](../sources/talic/app/App.swift)。读取剪贴板和向原应用发送粘贴按键的逻辑在 [Pasteboard.swift](../sources/talic/clipboard/Pasteboard.swift) 和 [Actions.swift](../sources/talic/panel/Actions.swift)。
+- 存储与清理见 [History.swift](../sources/talic/clipboard/History.swift)，拼音索引见 [SearchText.swift](../sources/talic/clipboard/SearchText.swift)。
+- [Screenshots.swift](../sources/talic/screenshots/Screenshots.swift) 管理截图、取消和导出。[ShotSource.swift](../sources/talic/screenshots/ShotSource.swift) 用 ScreenCaptureKit 按需取帧，用 Vision 在本机识别文字和二维码。[ShotStrip.swift](../sources/talic/screenshots/ShotStrip.swift) 按相邻两屏的重叠区域拼接长图。
+- [ShotCanvas.swift](../sources/talic/screenshots/ShotCanvas.swift) 处理框选和标注，[ShotImage.swift](../sources/talic/screenshots/ShotImage.swift) 按原图像素导出。[ShotExtras.swift](../sources/talic/screenshots/ShotExtras.swift) 包含贴图和系统翻译。
 - 按 ⌘'（Command 加单引号）截图，打开的剪贴板面板、菜单和划词译文会留在画面里。点相机则先收起面板，方便截取后面的内容。在「设置 → 截图」可改键，录入时按 Delete 停用。
 - 双击选区或按回车复制。将指针移到标注工具上可查看快捷键。按 M 启用马赛克，再按一次可移动选区。T 识别文字，G 翻译，P 贴图，⌘S 保存 PNG。右键处理历史图片无需屏幕录制权限。在 macOS 15 及以上系统，G 直接在选区内显示译文，空格切换原图与译图。回车、保存和贴图都使用当前所见的图片，双页图标可单独复制译文。
-- [ImageText.swift](../Sources/Talic/Translation/ImageText.swift) 识别文字位置并按段落分组。[TranslationEngine.swift](../Sources/Talic/Translation/TranslationEngine.swift) 使用 Apple 的 [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) 在设备上翻译，初次使用某种语言可能需要下载语言包。[ImageTypesetter.swift](../Sources/Talic/Translation/ImageTypesetter.swift) 按原位置回填。文字历史记录的右键翻译和 macOS 13、14 上的翻译使用系统浮窗。
-- 界面文字放在[中文](../Resources/zh-Hans.lproj)和[英文](../Resources/en.lproj)资源目录。两份文件的键名和格式占位符顺序应当一致。
+- [ImageText.swift](../sources/talic/translation/ImageText.swift) 识别文字位置并按段落分组。[TranslationEngine.swift](../sources/talic/translation/TranslationEngine.swift) 使用 Apple 的 [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) 在设备上翻译，初次使用某种语言可能需要下载语言包。[ImageTypesetter.swift](../sources/talic/translation/ImageTypesetter.swift) 按原位置回填。文字历史记录的右键翻译和 macOS 13、14 上的翻译使用系统浮窗。
+- 界面文字放在[中文](../resources/zh-Hans.lproj)和[英文](../resources/en.lproj)资源目录。两份文件的键名和格式占位符顺序应当一致。
 - 在其他应用选中文字后按剪贴板快捷键（默认 ⌘;）可划词翻译，再按一次收起。需要用历史内容替换选区时，点译文窗的剪贴板图标或菜单栏图标。
-- [SelectedText.swift](../Sources/Talic/Translation/SelectedText.swift) 只在按下快捷键时通过辅助功能读取选区，不发送 ⌘C。没有选区、权限不足、来源被忽略或 150 毫秒内没有结果时打开剪贴板。[SelectionTranslation.swift](../Sources/Talic/Translation/SelectionTranslation.swift) 将译文放在选区或鼠标旁边，原应用保留焦点。只有点复制才写入译文。
+- [SelectedText.swift](../sources/talic/translation/SelectedText.swift) 只在按下快捷键时通过辅助功能读取选区，不发送 ⌘C。没有选区、权限不足、来源被忽略或 150 毫秒内没有结果时打开剪贴板。[SelectionTranslation.swift](../sources/talic/translation/SelectionTranslation.swift) 将译文放在选区或鼠标旁边，原应用保留焦点。只有点复制才写入译文。
 - `make verify` 会检查两种语言、生成截图、验证签名和更新回滚。中文截图在 `.build/checks/images/`，英文截图在 `.build/checks/images-en/`。
 - `make test-paste` 会短暂切换到专用接收程序，使用独立剪贴板验证划词、输入焦点和插入位置。测试宿主没有辅助功能权限时，会跳过需要授权的部分。
 - 滚动、容量和空闲开销分别用 `make scroll`、`make capacity`、`make idle` 测量。更新与回滚测试见[更新机制](updates.md)。

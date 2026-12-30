@@ -1,18 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-./Scripts/icon.sh
+./scripts/icon.sh
 mkdir -p .build/development
 app=".build/development/Talic.app"
-swiftc Sources/Talic/App/Localization.swift Sources/Talic/Updates/UpdatePackage.swift Scripts/UpdateTool/main.swift -o .build/UpdateTool
+swiftc sources/talic/app/Localization.swift sources/talic/updates/UpdatePackage.swift scripts/update-tool/main.swift -o .build/UpdateTool
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -swift-version 5 -target "$(uname -m)-apple-macosx13.0" -Osize -whole-module-optimization \
-  Sources/Talic/main.swift Sources/Talic/*/*.swift -o .build/Talic
+  sources/talic/main.swift sources/talic/*/*.swift -o .build/Talic
 cp .build/Talic "$app/Contents/MacOS/Talic"
 cp .build/Talic.icns "$app/Contents/Resources/Talic.icns"
 cp LICENSE "$app/Contents/Resources/"
-cp Resources/Info.plist "$app/Contents/Info.plist"
-for folder in Resources/*.lproj; do
+cp resources/Info.plist "$app/Contents/Info.plist"
+for folder in resources/*.lproj; do
     plutil -lint "$folder"/*.strings
     cp -R "$folder" "$app/Contents/Resources/"
     cp -R "$folder" .build/
