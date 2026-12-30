@@ -197,6 +197,8 @@ final class BrowserView: TopView, NSTextFieldDelegate {
     let undo = ActionButton(tr("action.undo"), style: .link)
     let list: HistoryList
     let preview = Preview()
+    let batchBar = BatchBar(frame: .zero)
+    private var picking = false
     var onSearch: ((String) -> Void)?
     var compact = false { didSet { needsLayout = true; needsDisplay = true } }
     var zoomed = false { didSet { needsLayout = true; needsDisplay = true } }
@@ -247,7 +249,7 @@ final class BrowserView: TopView, NSTextFieldDelegate {
         preferences.symbolSize = 16
         updateButton.isHidden = true
         add(list, preview, back, search, clearSearch, updateButton, camera, toggle, preferences,
-            recent, stars, types, reset, resume, undo)
+            recent, stars, types, batchBar, reset, resume, undo)
         update(filter: Filter(), canPaste: false)
     }
 
@@ -298,11 +300,19 @@ final class BrowserView: TopView, NSTextFieldDelegate {
         if showsUpdate { updateButton.refresh(updater) }
     }
 
+    func updateBatch(_ batch: PasteBatch) {
+        picking = !batch.isEmpty
+        if picking { batchBar.update(batch) }
+        list.markBatch(batch.ids)
+        needsLayout = true
+        needsDisplay = true
+    }
+
     func update(filter: Filter, canPaste: Bool) {
         chosen = filter
         empty = list.ids.isEmpty
-        initial = empty && filter.isEmpty
-        list.configure(previewOnHover: !compact && !zoomed && !empty, canPaste: canPaste)
+        initial = empty && filter.isEmpty && !picking
+        list.configure(previewOnHover: !compact && !zoomed && !empty && !picking, canPaste: canPaste)
         stars.style = filter.starred ? .selected : .plain
         recent.style = filter.starred ? .plain : .selected
         types.title = filter.kind?.name ?? tr("panel.all")
@@ -325,11 +335,12 @@ final class BrowserView: TopView, NSTextFieldDelegate {
         camera.isHidden = zoomed
         preferences.isHidden = zoomed
         updateButton.isHidden = zoomed || !showsUpdate
-        for button in [recent, stars, types] { button.isHidden = zoomed || initial }
-        reset.isHidden = !empty || initial
+        for button in [recent, stars, types] { button.isHidden = zoomed || initial || picking }
+        batchBar.isHidden = zoomed || !picking
+        reset.isHidden = zoomed || !empty || initial
         resume.isHidden = !paused || (!initial && !message.isEmpty)
         list.isHidden = empty || zoomed
-        preview.isHidden = empty || (compact && !zoomed)
+        preview.isHidden = (empty && !picking) || (compact && !zoomed)
         undo.isHidden = !canUndo || message.isEmpty
         let tools = [updateButton, camera, toggle, preferences].filter { !$0.isHidden }
         let side = PanelLayout.toolSize, gap: CGFloat = 1
@@ -350,6 +361,7 @@ final class BrowserView: TopView, NSTextFieldDelegate {
         if search.placeholderString != placeholder.string { search.placeholderAttributedString = placeholder }
         back.frame = .init(x: 15, y: 13, width: 77, height: 35)
         let filterY = header + PanelLayout.filterTop
+        batchBar.frame = NSRect(x: inset, y: filterY, width: lw-2*inset, height: PanelLayout.filterHeight)
         recent.setFrameOrigin(.init(x: 15, y: filterY))
         stars.setFrameOrigin(.init(x: recent.frame.maxX, y: filterY))
         types.frame = .init(x: lw-107, y: filterY, width: 92, height: recent.frame.height)
@@ -371,12 +383,13 @@ final class BrowserView: TopView, NSTextFieldDelegate {
             fill(field, dark ? .black.withAlphaComponent(0.17) : .white.withAlphaComponent(0.49), radius: field.height/2)
             outline(field, .white.withAlphaComponent(dark ? 0.16 : 0.72), radius: field.height/2, width: 0.75)
             drawIcon("magnifyingglass", at: .init(x: field.minX + 20, y: field.midY), size: 15, color: Ink.second, alignedIn: self)
-            if !initial {
+            if !initial && !picking {
                 let track = recent.frame.union(stars.frame).insetBy(dx: -2, dy: -2)
                 fill(track, .black.withAlphaComponent(dark ? 0.16 : 0.055), radius: track.height/2)
             }
         } else {
-            drawLine(list.current?.displayTitle ?? tr("preview.title"), in: .init(x: 110, y: 0, width: w-220, height: header),
+            let title = picking ? batchBar.count.stringValue : list.current?.displayTitle ?? tr("preview.title")
+            drawLine(title, in: .init(x: 110, y: 0, width: w-220, height: header),
                      font: uiFont(14, .medium), color: Ink.text, align: .center)
         }
         if footer > 0 {
@@ -389,7 +402,7 @@ final class BrowserView: TopView, NSTextFieldDelegate {
         if empty && loading {
             drawLine(tr("panel.loading"), in: .init(x: 0, y: bounds.midY-14, width: w, height: 28),
                      font: uiFont(13), color: Ink.second, align: .center)
-        } else if empty {
+        } else if empty && !zoomed {
             if initial {
                 let mid = emptyCenter
                 let art: CGFloat = short ? 132 : 196
@@ -411,7 +424,7 @@ final class BrowserView: TopView, NSTextFieldDelegate {
                     drawLine(tr("panel.addFavorite"), in: .init(x: 0, y: y+34, width: listWidth, height: 22),
                              font: uiFont(12.5), color: Ink.second, align: .center)
                 }
-                if !compact {
+                if !compact && !picking {
                     Artwork.papers(in: .init(x: split+(w-split)/2-98, y: y-55, width: 196, height: 116), dark: dark)
                 }
             }

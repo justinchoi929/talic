@@ -19,6 +19,14 @@ final class Browser: NSObject, NSWindowDelegate {
     var onTranslate: ((String) -> Void)?
     var target: NSRunningApplication?
     var filter = Filter()
+    private(set) var batch = PasteBatch() {
+        didSet {
+            // 取消后即使按相同顺序重新选择，旧的读取和菜单也不能作用于新选择。
+            session += 1
+            deferredKey = nil
+            view.updateBatch(batch)
+        }
+    }
     private(set) var showsWelcome = false
     var canPaste: Bool { PasteTarget.isDestination(target) }
     var deleted: DeletedClip?
@@ -82,9 +90,19 @@ final class Browser: NSObject, NSWindowDelegate {
         view.onSearch = { [weak self] text in self?.search(text) }
         view.back.tap = { [weak self] in self?.toggleZoom() }
         list.onChange = { [weak self] in self?.selectionChanged() }
-        list.onActivate = { [weak self] id in
+        list.onActivate = { [weak self] clip, command in
             guard let self, self.canActOnRow, !self.view.zoomed else { return }
-            self.use(id, copyOnly: false)
+            if command || !self.batch.isEmpty {
+                self.toggleBatch(clip)
+            } else {
+                self.use([clip.id], copyOnly: false)
+            }
+        }
+        view.batchBar.cancel.tap = { [weak self] in self?.cancelBatch() }
+        view.batchBar.paste.tap = { [weak self] in self?.useSelection() }
+        view.batchBar.separator.tap = { [weak self] in
+            guard let self else { return }
+            self.present(self.separatorMenu(), at: self.view.batchBar.separator)
         }
         list.onMenu = { [weak self] in self?.actions() }
         let preview = view.preview
@@ -94,6 +112,7 @@ final class Browser: NSObject, NSWindowDelegate {
 
     func show(from app: NSRunningApplication?, welcomeOnly: Bool = false) {
         session += 1
+        if !batch.isEmpty { batch = PasteBatch() }
         target = app
         showsWelcome = welcomeOnly
         welcome.isHidden = !welcomeOnly
@@ -146,6 +165,7 @@ final class Browser: NSObject, NSWindowDelegate {
 
     func dismiss() {
         session += 1
+        if !batch.isEmpty { batch = PasteBatch() }
         waitingForCapture = false
         view.loading = false
         panel.orderOut(nil)
@@ -231,10 +251,40 @@ final class Browser: NSObject, NSWindowDelegate {
     private var resultsReady: Bool { !waitingForCapture && searchTask == nil && list.ready }
     var canActOnRow: Bool { panel.isVisible && !showsWelcome && resultsReady }
 
+    func cancelBatch() {
+        batch = PasteBatch()
+        selectionChanged()
+        view.focus()
+    }
+
+    func toggleBatch(_ clip: Clip) {
+        guard canActOnRow, !view.zoomed, clip.kind.hasText else { return }
+        batch.toggle(clip.id)
+        view.update(filter: filter, canPaste: canPaste)
+        updatePreview()
+    }
+
+    func separatorMenu() -> NSMenu {
+        let menu = NSMenu()
+        let ticket = session
+        for separator in PasteBatch.Separator.allCases {
+            menu.command(separator.title, checked: batch.separator == separator) { [weak self] in
+                guard let self, self.session == ticket, !self.batch.isEmpty else { return }
+                self.batch.separator = separator
+                self.updatePreview()
+            }
+        }
+        return menu
+    }
+
     func useSelection(copyOnly: Bool = false, plain: Bool = false) {
+        if !batch.isEmpty {
+            use(batch.ids, copyOnly: copyOnly, plain: plain)
+            return
+        }
         afterSearch { [weak self] in
             guard let self, let id = self.list.selection else { return }
-            self.use(id, copyOnly: copyOnly, plain: plain)
+            self.use([id], copyOnly: copyOnly, plain: plain)
         }
     }
 
@@ -256,16 +306,16 @@ final class Browser: NSObject, NSWindowDelegate {
         view.compact = !prefs.preview
         view.zoomed = false
         layout()
-        selectionChanged()
+        updatePreview()
         view.focus()
     }
 
     func toggleZoom() {
-        guard view.zoomed || list.current != nil else { return }
+        guard view.zoomed || list.current != nil || !batch.isEmpty else { return }
         view.zoomed.toggle()
         if view.zoomed { panel.makeFirstResponder(nil) }
         layout()
-        selectionChanged()
+        updatePreview()
         if !view.zoomed { view.focus() }
     }
 
@@ -276,18 +326,33 @@ final class Browser: NSObject, NSWindowDelegate {
             deferredKey = nil
             action?()
         }
-        if view.zoomed && list.selection == nil {
+        if view.zoomed && list.selection == nil && batch.isEmpty {
             view.zoomed = false
             layout()
             view.focus()
         }
         view.update(filter: filter, canPaste: canPaste)
+        if batch.isEmpty { updatePreview() }
+    }
+
+    private func updatePreview() {
         previewRequest += 1
         processing.cancelAllOperations()
         let ticket = previewRequest
         let preview = view.preview
         let zoomed = view.zoomed
-        guard zoomed || !view.compact, let clip = list.current else { preview.clear(); return }
+        guard zoomed || !view.compact else { preview.clear(); return }
+        if !batch.isEmpty {
+            preview.clear()
+            runAction({ [batch] db in
+                TextPreview(try db.joinedText(batch.ids, separator: batch.separator.text), search: "")
+            }, then: { browser, content in
+                guard browser.previewRequest == ticket else { return }
+                preview.showBatch(content, large: zoomed)
+            })
+            return
+        }
+        guard let clip = list.current else { preview.clear(); return }
         preview.prepare(clip, large: zoomed, search: filter.text)
         if clip.kind.hasText {
             let query = filter.text
@@ -333,6 +398,7 @@ final class Browser: NSObject, NSWindowDelegate {
         switch code {
         case 53:
             if view.zoomed { toggleZoom() }
+            else if !batch.isEmpty { cancelBatch() }
             else if !filter.text.isEmpty { view.setQuery("") }
             else if !filter.isEmpty { resetFilter() }
             else { dismiss() }
@@ -344,7 +410,7 @@ final class Browser: NSObject, NSWindowDelegate {
         case 123 where view.zoomed, 124 where view.zoomed:
             view.preview.turnPage(code == 123 ? -1 : 1)
         case 121, 116: list.move(code == 121 ? 6 : -6)
-        case 48 where !view.zoomed: setStarFilter(!filter.starred)
+        case 48 where !view.zoomed && batch.isEmpty: setStarFilter(!filter.starred)
         case 49 where view.zoomed || filter.text.isEmpty: toggleZoom()
         default:
             if view.zoomed { return false }
@@ -359,7 +425,12 @@ final class Browser: NSObject, NSWindowDelegate {
             let index = number - 1
             afterSearch { [weak self] in
                 guard let self, self.list.ids.indices.contains(index) else { return }
-                self.use(self.list.ids[index], copyOnly: false)
+                if self.batch.isEmpty {
+                    self.use([self.list.ids[index]], copyOnly: false)
+                } else {
+                    self.list.select(index)
+                    if let clip = self.list.current { self.toggleBatch(clip) }
+                }
             }
             return true
         }
@@ -373,7 +444,7 @@ final class Browser: NSObject, NSWindowDelegate {
         case "x" where selectedText: responder?.cut(nil)
         case "a": responder?.selectAll(nil)
         case "s": afterSearch { [weak self] in self?.star() }
-        case "p": if !view.zoomed { view.types.tap?() }
+        case "p": if !view.zoomed && batch.isEmpty { view.types.tap?() }
         case "k": afterSearch { [weak self] in self?.showActions() }
         case "l": toggleLayout()
         case "y": toggleZoom()
@@ -386,7 +457,7 @@ final class Browser: NSObject, NSWindowDelegate {
         default:
             switch code {
             case 51: remove()
-            case 36: useSelection(copyOnly: true)
+            case 36, 76: useSelection(copyOnly: batch.isEmpty)
             case 125, 126: list.select(code == 126 ? 0 : list.ids.count - 1)
             default: return false
             }

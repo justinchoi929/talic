@@ -101,7 +101,8 @@ final class Preview: TopView {
     private var headingY: CGFloat { large ? 27 : PanelLayout.filterCenter }
     private var contentRect: NSRect {
         let top: CGFloat = large ? 56 : PanelLayout.contentTop
-        return NSRect(x: 22, y: top, width: bounds.width - 44, height: metaStart - top - 6)
+        let bottom = item == nil ? bounds.height - 22 : metaStart - 6
+        return NSRect(x: 22, y: top, width: bounds.width - 44, height: bottom - top)
     }
 
     override init(frame frameRect: NSRect) {
@@ -151,13 +152,19 @@ final class Preview: TopView {
         needsDisplay = true
     }
 
+    func showBatch(_ content: TextPreview, large: Bool) {
+        clear()
+        self.large = large
+        match = ""
+        show(.text(content))
+    }
+
     func show(_ value: PreviewValue) {
-        guard let item else { return }
         self.value = value
         switch value {
         case let .text(content):
             page = content.firstPage
-            displayedColor = item.kind == .color ? RGB(content[0]) : nil
+            displayedColor = item?.kind == .color ? RGB(content[0]) : nil
             if displayedColor == nil {
                 text.isHidden = false
                 expand.isHidden = content.count == 1 || large
@@ -182,13 +189,13 @@ final class Preview: TopView {
     }
 
     func turnPage(_ delta: Int) {
-        guard let item, case let .text(content) = value, (0..<content.count).contains(page + delta) else { return }
+        guard case let .text(content) = value, (0..<content.count).contains(page + delta) else { return }
         page += delta
         previous.isEnabled = page > 0
         next.isEnabled = page + 1 < content.count
         var query = match
         if let hit = content.matchedText, !query.localizedCaseInsensitiveContains(hit) { query += " " + hit }
-        text.show(content[page], kind: item.kind, search: query, large: large)
+        text.show(content[page], kind: item?.kind ?? .text, search: query, large: large)
         needsDisplay = true
     }
 
@@ -213,8 +220,18 @@ final class Preview: TopView {
 
     override func draw(_ dirtyRect: NSRect) {
         fill(bounds, Ink.paper.withAlphaComponent(dark ? 0.38 : 0.54))
-        guard let clip = item else { return }
         let scale = large ? 1 : window?.backingScaleFactor ?? 1
+        if !previous.isHidden, case let .text(content) = value {
+            drawLine("\(page+1) / \(content.count)", in: NSRect(x: bounds.midX-50, y: 12, width: 100, height: 30),
+                     font: uiFont(12.5), color: Ink.second, align: .center)
+        }
+        guard let clip = item else {
+            if case .text = value {
+                drawLine(tr("batch.preview"), in: NSRect(x: 22, y: headingY-14, width: bounds.width-44, height: 28),
+                         font: PanelFont.filter, color: Ink.second, scale: scale)
+            }
+            return
+        }
         drawIcon(clip.kind.icon, at: .init(x: 30, y: headingY), size: 14,
                  color: Ink.second, alignedIn: large ? nil : self)
         let info = clip.kind == .link || clip.kind == .file ? "" : clip.displayDetail
@@ -226,10 +243,6 @@ final class Preview: TopView {
         let infoEnd = previous.isHidden ? favorite.frame.minX - 8 : previous.frame.minX - 8
         drawLine(info, in: NSRect(x: infoX, y: title.minY, width: infoEnd - infoX, height: title.height),
                  font: uiFont(12), color: Ink.quiet, scale: scale)
-        if !previous.isHidden, case let .text(content) = value {
-            drawLine("\(page+1) / \(content.count)", in: NSRect(x: bounds.midX-50, y: 12, width: 100, height: 30),
-                     font: uiFont(12.5), color: Ink.second, align: .center)
-        }
         let rect = contentRect
         switch value {
         case .image(let image):

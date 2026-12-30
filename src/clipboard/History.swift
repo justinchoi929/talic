@@ -262,8 +262,9 @@ final class History {
         }
     }
 
-    func recordUse(_ id: ClipID) throws {
-        try update("UPDATE search_labels SET uses=min(uses+1,12) WHERE id=?", [.int(id)])
+    func recordUse(_ ids: [ClipID]) throws {
+        let params = Array(repeating: "?", count: ids.count).joined(separator: ",")
+        try update("UPDATE search_labels SET uses=min(uses+1,12) WHERE id IN (\(params))", ids.map { .int($0) })
     }
 
     func storageSummary() throws -> StorageSummary {
@@ -415,6 +416,22 @@ final class History {
         case .file: return .files(String(decoding: data, as: UTF8.self).components(separatedBy: "\0"))
         default: return .text(String(decoding: data, as: UTF8.self), rtf: q.data(3), html: q.data(4))
         }
+    }
+
+    // 按点选顺序只读取正文，不加载富文本副本。原记录被清理时整批取消，避免少粘一段。
+    func joinedText(_ ids: [ClipID], separator: String) throws -> Data {
+        var data = Data()
+        for (index, id) in ids.enumerated() {
+            let row = try Statement(db, "SELECT kind, body FROM clips JOIN contents USING(id) WHERE id=?", [.int(id)])
+            guard try row.next(), ClipKind(rawValue: Int(row.int(0)))?.hasText == true,
+                  let text = row.data(1) else { throw HistoryFailure(message: tr("error.missingClip")) }
+            if index > 0 { data.append(contentsOf: separator.utf8) }
+            guard data.count + text.count <= ClipBody.maxItemBytes else {
+                throw HistoryFailure(message: tr("batch.tooLarge"))
+            }
+            data.append(text)
+        }
+        return data
     }
 
     private func phoneticOffset(_ id: ClipID, terms: [String]) throws -> Int? {

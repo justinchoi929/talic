@@ -33,7 +33,7 @@ extension Date {
 
 private final class ListTable: NSTableView {
     var context: (() -> NSMenu?)?
-    var activate: ((Int) -> Void)?
+    var activate: ((Int, Bool) -> Void)?
     var previewOnHover = false {
         didSet {
             guard previewOnHover != oldValue else { return }
@@ -44,7 +44,7 @@ private final class ListTable: NSTableView {
     private var hoverArea: NSTrackingArea?
     private var hoverTask: DispatchWorkItem?
     private var hoverRow = -1
-    private var press: (index: Int, point: NSPoint)?
+    private var press: (index: Int, point: NSPoint, command: Bool)?
     override var acceptsFirstResponder: Bool { false }
 
     func cancelPointer() {
@@ -66,7 +66,9 @@ private final class ListTable: NSTableView {
         let index = row(at: point)
         guard index >= 0 else { return }
         if selectedRow != index { selectRowIndexes([index], byExtendingSelection: false) }
-        if event.modifierFlags.intersection([.shift, .option, .command]).isEmpty { press = (index, point) }
+        if event.modifierFlags.intersection([.shift, .option]).isEmpty {
+            press = (index, point, event.modifierFlags.contains(.command))
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -81,7 +83,7 @@ private final class ListTable: NSTableView {
         let point = convert(event.locationInWindow, from: nil)
         guard visibleRect.contains(point), row(at: point) == press.index,
               hypot(point.x-press.point.x, point.y-press.point.y) <= 4 else { return }
-        activate?(press.index)
+        activate?(press.index, press.command)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -130,11 +132,19 @@ private final class ListRow: NSTableRowView {
     private var tracking: NSTrackingArea?
     override var isEmphasized: Bool { get { true } set {} }
 
+    private var cell: ClipCell? { view(atColumn: 0) as? ClipCell }
+
     override func drawBackground(in dirtyRect: NSRect) {
-        if hovering && !isSelected { fill(bounds.insetBy(dx: 11, dy: 1), Ink.hover, radius: 14) }
+        if cell?.order != nil { drawHighlight() }
+        else if hovering && !isSelected { fill(bounds.insetBy(dx: 11, dy: 1), Ink.hover, radius: 14) }
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
+        if cell?.picking == true { return }
+        drawHighlight()
+    }
+
+    private func drawHighlight() {
         let row = bounds.insetBy(dx: 11, dy: 1)
         fill(row, Ink.selection.withAlphaComponent(dark ? 0.32 : 0.40), radius: 14)
         outline(row, .white.withAlphaComponent(dark ? 0.19 : 0.63), radius: 14)
@@ -159,6 +169,8 @@ private final class ListRow: NSTableRowView {
 
 private final class ClipCell: NSTableCellView {
     var clip: Clip?
+    private(set) var picking = false
+    private(set) var order: Int?
     var shortcut: Int?
     var match: [String] = []
     var excerpt: SearchExcerpt? { didSet { needsDisplay = true } }
@@ -166,24 +178,35 @@ private final class ClipCell: NSTableCellView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func update(_ value: Clip?, index: Int, match: [String]) {
+    func update(_ value: Clip?, index: Int, match: [String], positions: [ClipID: Int]) {
         clip = value
         excerpt = nil
         thumb = nil
         shortcut = index < 9 ? index + 1 : nil
         self.match = match
-        if let value {
+        mark(positions)
+    }
+
+    func mark(_ positions: [ClipID: Int]) {
+        picking = !positions.isEmpty
+        order = clip.flatMap { positions[$0.id] }
+        alphaValue = picking && clip?.kind.hasText == false ? 0.45 : 1
+        if let value = clip {
             setAccessibilityElement(true)
             setAccessibilityRole(.staticText)
             let summary = tr("history.row", value.kind.name, value.displayTitle, value.source.displayName, value.date.age())
-            setAccessibilityLabel(value.starred ? tr("history.favorite", summary) : summary)
+            let name = value.starred ? tr("history.favorite", summary) : summary
+            setAccessibilityLabel(order.map { tr("batch.position", $0, name) } ?? name)
+        } else {
+            setAccessibilityElement(false)
         }
         needsDisplay = true
+        superview?.needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let clip else { return }
-        let selected = (superview as? NSTableRowView)?.isSelected ?? false
+        let selected = picking ? order != nil : (superview as? NSTableRowView)?.isSelected == true
         let tile = NSRect(x: 21, y: bounds.midY - 17, width: 34, height: 34)
         if let thumb {
             drawImage(thumb, in: tile, radius: 8, crop: true)
@@ -200,7 +223,22 @@ private final class ClipCell: NSTableCellView {
         let x: CGFloat = 66
         let detailColor = selected ? Ink.selectedInfo : Ink.quiet
         var right = bounds.width - 22
-        if let shortcut {
+        if picking {
+            if clip.kind.hasText {
+                let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+                let number = order.map(String.init) ?? ""
+                let width = max(19, textWidth(number, font) + 9)
+                let badge = NSRect(x: right-width, y: bounds.midY-9.5, width: width, height: 19)
+                if selected {
+                    fill(badge, Ink.accent, radius: 9.5)
+                    drawLine(number, in: badge, font: font, color: Ink.paper, align: .center,
+                             scale: window?.backingScaleFactor ?? 1)
+                } else {
+                    outline(badge, Ink.quiet.withAlphaComponent(0.32), radius: 9.5, width: 1)
+                }
+                right -= width + 9
+            }
+        } else if let shortcut {
             drawLine("⌘\(shortcut)", in: NSRect(x: right-30, y: 0, width: 30, height: bounds.height),
                      font: PanelFont.shortcut, color: detailColor, align: .right)
             right -= 32
@@ -234,9 +272,10 @@ final class HistoryList: TopView, NSTableViewDataSource, NSTableViewDelegate {
     private var reloading = false
     private let page = 48
     private var match: [String] = []
+    private var positions: [ClipID: Int] = [:]
     private(set) var ids: [ClipID] = []
     var onChange: (() -> Void)?
-    var onActivate: ((ClipID) -> Void)?
+    var onActivate: ((Clip, Bool) -> Void)?
     var onMenu: (() -> NSMenu?)?
 
     var selection: ClipID? { ids.indices.contains(table.selectedRow) ? ids[table.selectedRow] : nil }
@@ -264,9 +303,10 @@ final class HistoryList: TopView, NSTableViewDataSource, NSTableViewDelegate {
         table.setAccessibilityLabel(tr("history.name"))
         table.delegate = self
         table.dataSource = self
-        table.activate = { [weak self] index in
-            guard let self, !self.pending, self.ids.indices.contains(index), self.current?.id == self.ids[index] else { return }
-            self.onActivate?(self.ids[index])
+        table.activate = { [weak self] index, command in
+            guard let self, !self.pending, self.ids.indices.contains(index),
+                  let clip = self.current, clip.id == self.ids[index] else { return }
+            self.onActivate?(clip, command)
         }
         table.context = { [weak self] in self?.onMenu?() }
         scroll.documentView = table
@@ -291,10 +331,19 @@ final class HistoryList: TopView, NSTableViewDataSource, NSTableViewDelegate {
 
     func configure(previewOnHover: Bool, canPaste: Bool) {
         table.previewOnHover = previewOnHover
-        table.setAccessibilityHelp(tr(canPaste ? "history.pasteHelp" : "history.copyHelp"))
+        let help = canPaste ? "history.pasteHelp" : "history.copyHelp"
+        table.setAccessibilityHelp(tr(positions.isEmpty ? help : "batch.help"))
     }
 
     func cancelPointer() { table.cancelPointer() }
+
+    func markBatch(_ ids: [ClipID]) {
+        table.cancelPointer()
+        positions = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0 + 1) })
+        table.enumerateAvailableRowViews { row, _ in
+            (row.view(atColumn: 0) as? ClipCell)?.mark(self.positions)
+        }
+    }
 
     func presentMenu(_ menu: NSMenu) {
         guard selection != nil else { return }
@@ -381,7 +430,7 @@ final class HistoryList: TopView, NSTableViewDataSource, NSTableViewDelegate {
         cell.identifier = key
         let id = ids[row]
         let value = rows[id]
-        cell.update(value, index: row, match: match)
+        cell.update(value, index: row, match: match, positions: positions)
         schedulePrefetch()
         if value == nil { load(pageContaining: row) }
         if let value, !match.isEmpty, value.kind != .image {

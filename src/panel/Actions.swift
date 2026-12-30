@@ -14,17 +14,26 @@ struct DeletedClip {
 
 extension Browser {
     // 数据库操作会排队。关闭或重新唤起面板后，旧结果不能再改动界面或剪贴板。
-    private func runAction<T>(_ work: @escaping (History) throws -> T, then: @escaping (Browser, T) -> Void) {
+    func runAction<T>(_ work: @escaping (History) throws -> T, then: @escaping (Browser, T) -> Void) {
         let ticket = session
-        library.run(work) { [weak self] value in
+        library.run({ db in Result { try work(db) } }) { [weak self] result in
             guard let self, self.session == ticket, self.panel.isVisible else { return }
-            then(self, value)
+            switch result {
+            case .success(let value): then(self, value)
+            case .failure(let error): self.showMessage(error.localizedDescription)
+            }
         }
     }
 
-    func use(_ id: ClipID, copyOnly: Bool, plain: Bool = false) {
+    func use(_ ids: [ClipID], copyOnly: Bool, plain: Bool = false) {
+        guard let id = ids.first else { return }
         let version = monitor.board.changeCount
+        let separator = batch.separator.text
         runAction({ db -> ClipBody in
+            if ids.count > 1 {
+                let data = try db.joinedText(ids, separator: separator)
+                return .text(String(decoding: data, as: UTF8.self))
+            }
             guard let content = try db.body(id) else { throw HistoryFailure(message: tr("error.missingClip")) }
             if !plain, case .files(let paths) = content, paths.contains(where: { !FileManager.default.fileExists(atPath: $0) }) {
                 throw HistoryFailure(message: tr("error.missingFile"))
@@ -35,14 +44,14 @@ extension Browser {
                 browser.showMessage(tr("error.changed"))
                 return
             }
-            browser.deliver(body, id: id, paste: !copyOnly, plain: plain)
+            browser.deliver(body, ids: ids, paste: !copyOnly, plain: plain || ids.count > 1)
         }
     }
 
-    private func deliver(_ body: ClipBody, id: ClipID, paste: Bool, plain: Bool) {
+    private func deliver(_ body: ClipBody, ids: [ClipID], paste: Bool, plain: Bool) {
         // 单击和回车始终先复制完整内容。即使没有粘贴权限，也可以再次按 ⌘V。
         guard monitor.put(body, plain: plain) else { showMessage(tr("error.write")); return }
-        library.run { try $0.recordUse(id) }
+        library.run { try $0.recordUse(ids) }
         let recipient = target
         dismiss()
         guard paste, let recipient else { return }
@@ -53,7 +62,7 @@ extension Browser {
     }
 
     func star() {
-        guard canActOnRow, let item = list.current else { return }
+        guard batch.isEmpty, canActOnRow, let item = list.current else { return }
         let index = list.selectedIndex
         let retention = prefs.retention
         runAction({ db in
@@ -65,7 +74,7 @@ extension Browser {
     }
 
     func remove() {
-        guard canActOnRow, let item = list.current else { return }
+        guard batch.isEmpty, canActOnRow, let item = list.current else { return }
         let index = list.selectedIndex
         runAction({ db -> DeletedClip? in
             guard let body = try db.body(item.id) else { return nil }
@@ -96,9 +105,20 @@ extension Browser {
         func command(_ title: String, _ icon: String, _ key: String, _ modifiers: NSEvent.ModifierFlags = .command,
                      _ action: @escaping (Browser) -> Void) {
             menu.command(title, icon: icon, key: key, modifiers: modifiers) { [weak self] in
-                guard let self, self.session == ticket, self.canActOnRow, self.list.selection == item.id else { return }
+                guard let self, self.session == ticket,
+                      self.canActOnRow, self.list.selection == item.id else { return }
                 action(self)
             }
+        }
+        if !batch.isEmpty {
+            if item.kind.hasText && !view.zoomed {
+                let picked = batch.ids.contains(item.id)
+                command(tr(picked ? "batch.remove" : "batch.add"), picked ? "minus.circle" : "plus.circle", "") {
+                    $0.toggleBatch(item)
+                }
+            }
+            command(tr("action.cancel"), "xmark", "") { $0.cancelBatch() }
+            return menu
         }
         let paste = canPaste
         if paste {
@@ -114,6 +134,9 @@ extension Browser {
             }
         }
         command(tr("action.copyOnly"), "doc.on.doc", "c") { $0.useSelection(copyOnly: true) }
+        if item.kind.hasText && !view.zoomed {
+            command(tr("batch.start"), "checklist", "") { $0.toggleBatch(item) }
+        }
         if item.kind == .image {
             menu.divider()
             command(tr("shot.edit"), "pencil", "") { $0.openImage(item.id, action: .markup) }

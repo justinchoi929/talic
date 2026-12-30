@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 
 extension NSView {
     var dark: Bool { effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
@@ -88,6 +89,25 @@ func outline(_ rect: NSRect, _ color: NSColor, radius: CGFloat, width: CGFloat =
 
 func textWidth(_ string: String, _ font: NSFont) -> CGFloat {
     ceil((string as NSString).size(withAttributes: [.font: font]).width)
+}
+
+// 单个按键和计时数字按字形的可见边界居中，不计字体为下行字母留出的空白。
+func drawCenteredGlyphs(_ string: String, in rect: NSRect, font: NSFont, color: NSColor, view: NSView) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    let text = NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color])
+    let line = CTLineCreateWithAttributedString(text)
+    let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+    let scale = view.window?.backingScaleFactor ?? 1
+    context.saveGState()
+    if view.isFlipped {
+        context.translateBy(x: 0, y: rect.midY*2)
+        context.scaleBy(x: 1, y: -1)
+    }
+    context.textMatrix = .identity
+    context.textPosition = CGPoint(x: round((rect.midX-ink.midX)*scale)/scale,
+                                   y: round((rect.midY-ink.midY)*scale)/scale)
+    CTLineDraw(line, context)
+    context.restoreGState()
 }
 
 func drawLine(_ string: String, in rect: NSRect, font: NSFont, color: NSColor,
@@ -238,17 +258,19 @@ class ActionButton: NSButton {
         let titleWidth = min(textWidth(title, f) + (controlSize == .small ? 0 : 1), bounds.width - glyphSpace - keySpace)
         let start = round((bounds.width - glyphSpace - keySpace - titleWidth) / 2)
         let alignment = controlSize == .small ? self : nil
+        let trailing = imagePosition == .imageTrailing
         if let glyph {
-            drawIcon(glyph, at: .init(x: title.isEmpty ? bounds.midX : start + symbolSize / 2, y: bounds.midY),
+            let x = start + symbolSize / 2 + (trailing ? titleWidth + 7 : 0)
+            drawIcon(glyph, at: .init(x: title.isEmpty ? bounds.midX : x, y: bounds.midY),
                      size: symbolSize, color: color, alignedIn: alignment)
         }
-        drawLine(title, in: .init(x: start + glyphSpace, y: 0, width: titleWidth, height: bounds.height),
+        drawLine(title, in: .init(x: trailing ? start : start + glyphSpace, y: 0, width: titleWidth, height: bounds.height),
                  font: f, color: color, scale: alignment?.window?.backingScaleFactor ?? 1)
         if !shortcut.isEmpty {
             let rect = NSRect(x: start + glyphSpace + titleWidth + 7, y: bounds.midY - 9.5, width: keySpace - 7, height: 19)
             let primary = style == .accent
             fill(rect, primary ? .white.withAlphaComponent(0.18) : Ink.hover, radius: 4.5)
-            drawLine(shortcut, in: rect, font: sf, color: primary ? .white : Ink.second, align: .center)
+            drawCenteredGlyphs(shortcut, in: rect, font: sf, color: primary ? .white : Ink.second, view: self)
         }
     }
 }

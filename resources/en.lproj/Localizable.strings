@@ -26,6 +26,19 @@
 "action.delete" = "Delete";
 "action.undo" = "Undo";
 "action.cancel" = "Cancel";
+"batch.start" = "Select Multiple";
+"batch.add" = "Select Clip";
+"batch.remove" = "Deselect Clip";
+"batch.count" = "%ld selected";
+"batch.position" = "Item %ld, %@";
+"batch.paste" = "Paste Together";
+"batch.preview" = "Paste Preview";
+"batch.help" = "Select text clips in order. Press Return to paste them together or Escape to cancel.";
+"batch.separator" = "Separator, %@";
+"batch.newline" = "New Line";
+"batch.space" = "Space";
+"batch.comma" = "Comma";
+"batch.tooLarge" = "Too much text. Select fewer clips.";
 
 /* Welcome and search */
 "welcome.start" = "Get Started";
@@ -131,6 +144,7 @@
 "settings.loginFailure" = "Move Talic to Applications before enabling Launch at Login.";
 "keys.select" = "Select a clip";
 "keys.paste" = "Paste selection";
+"keys.batch" = "⌘-click, then ↩";
 "keys.copy" = "Copy only";
 "keys.plain" = "Paste as plain text or file path";
 "keys.preview" = "Quick Look";

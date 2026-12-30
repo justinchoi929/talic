@@ -26,6 +26,19 @@
 "action.delete" = "删除记录";
 "action.undo" = "撤销";
 "action.cancel" = "取消";
+"batch.start" = "多选";
+"batch.add" = "选中此条";
+"batch.remove" = "取消选中";
+"batch.count" = "已选 %ld 条";
+"batch.position" = "第 %ld 条，%@";
+"batch.paste" = "合并粘贴";
+"batch.preview" = "粘贴预览";
+"batch.help" = "点选文字，按回车依次合并粘贴。按 Esc 取消多选。";
+"batch.separator" = "分隔符，%@";
+"batch.newline" = "换行";
+"batch.space" = "空格";
+"batch.comma" = "逗号";
+"batch.tooLarge" = "合并的文字太长，请少选几条";
 
 /* Welcome and search */
 "welcome.start" = "开始使用";
@@ -131,6 +144,7 @@
 "settings.loginFailure" = "无法更改登录项。请先把 Talic 放入「应用程序」。";
 "keys.select" = "选择记录";
 "keys.paste" = "粘贴选中记录";
+"keys.batch" = "⌘ 单击多条，再按 ↩";
 "keys.copy" = "只复制";
 "keys.plain" = "使用纯文本或路径";
 "keys.preview" = "放大预览";

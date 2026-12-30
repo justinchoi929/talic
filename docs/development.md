@@ -50,6 +50,12 @@ Double-click the selection or press Return to copy. Hover over a markup tool to 
 
 [ImageText.swift](../src/translation/ImageText.swift) groups OCR lines. [TranslationEngine.swift](../src/translation/TranslationEngine.swift) uses Apple’s on-device [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) to translate the groups. [ImageTypesetter.swift](../src/translation/ImageTypesetter.swift) fits the results to the original image. The system may prompt to download languages on first use. Translation from a text history entry and translation on macOS 13 or 14 use the standard macOS Translate popover.
 
+### Pasting multiple clips
+
+Command-click a text clip or right-click it and choose **Select Multiple**. Click more clips in the order you want to paste them. Click a numbered clip again to remove it. You can keep searching while you select.
+
+Press Return to paste or ⌘C to copy. Talic joins the text with line breaks by default. Choose **Space** or **Comma** in the selection bar to change the separator. The preview shows the combined text. Press Esc to cancel.
+
 ### Screen recording
 
 Choose **Record** from the capture toolbar, or press V before adding annotations to keep the current selection. Pick an area, a window, or the entire screen. System audio and the microphone start off. Click **Record** or press Return, then use the floating controls to pause, resume, or stop. The capture shortcut also stops a recording.
@@ -103,6 +109,7 @@ macOS 会用应用的[代码签名身份](https://developer.apple.com/documentat
 ### 改代码和测试
 
 - 菜单栏和窗口入口在 [App.swift](../src/app/App.swift)。读取剪贴板和向原应用发送粘贴按键的逻辑在 [Pasteboard.swift](../src/clipboard/Pasteboard.swift) 和 [Actions.swift](../src/panel/Actions.swift)。
+- 按住 ⌘ 点一条文字，或右键选「多选」。接着按粘贴顺序点选其他记录，可以边搜边选。再点一次取消选中。默认每条占一行，也可以改用空格或逗号分隔。按回车合并粘贴，⌘C 只复制，Esc 取消多选。
 - 存储与清理见 [History.swift](../src/clipboard/History.swift)，拼音索引见 [SearchText.swift](../src/clipboard/SearchText.swift)。
 - [Screenshots.swift](../src/screenshots/Screenshots.swift) 管理截图、取消和导出。[ShotSource.swift](../src/screenshots/ShotSource.swift) 用 ScreenCaptureKit 按需取帧，用 Vision 在本机识别文字和二维码。[ShotStrip.swift](../src/screenshots/ShotStrip.swift) 按相邻两屏的重叠区域拼接长图。
 - [ShotCanvas.swift](../src/screenshots/ShotCanvas.swift) 处理框选和标注，[ShotImage.swift](../src/screenshots/ShotImage.swift) 按原图像素导出。[ShotExtras.swift](../src/screenshots/ShotExtras.swift) 包含贴图和系统翻译。

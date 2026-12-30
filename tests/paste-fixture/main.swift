@@ -43,6 +43,8 @@ func checkPaste() throws -> String {
         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     let png = bitmap.representation(using: .png, properties: [:])!
     library.run { db in
+        let first = PreparedClip(.text("第一行"), source: .unknown, date: Date(timeIntervalSinceNow: -20))!
+        try db.save(first, retention: Retention())
         let image = PreparedClip(.image(png, type: "public.png"), source: .unknown, date: Date(timeIntervalSinceNow: -10))!
         try db.save(image, retention: Retention())
         try db.save(PreparedClip(.text(text.string, rtf: rich), source: .unknown)!, retention: Retention())
@@ -166,25 +168,32 @@ func checkPaste() throws -> String {
         guard let front = NSWorkspace.shared.frontmostApplication, front == receiver,
               front.bundleURL?.standardizedFileURL == destination, !front.isTerminated else { return false }
         browser.show(from: hasTarget ? front : nil)
-        guard waitFor({ browser.list.ready && browser.list.ids.count == 2 }) else { return false }
+        guard waitFor({ browser.canActOnRow && browser.list.ids.count == 3 }) else { return false }
         browser.surface.layoutSubtreeIfNeeded()
         let version = board.changeCount
         body()
         return waitFor { !browser.panel.isVisible && board.changeCount != version }
     }
-    func click(_ row: Int) -> Bool {
-        perform {
-            let scroll = browser.list.subviews.compactMap { $0 as? NSScrollView }.first!
-            let table = scroll.documentView as! NSTableView
-            let rect = table.rect(ofRow: row)
-            let point = table.convert(.init(x: rect.midX, y: rect.midY), to: nil)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: browser.panel.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-                browser.panel.sendEvent(event)
-            }
+    func clickRow(_ row: Int, flags: NSEvent.ModifierFlags = []) {
+        let scroll = browser.list.subviews.compactMap { $0 as? NSScrollView }.first!
+        let table = scroll.documentView as! NSTableView
+        let rect = table.rect(ofRow: row)
+        let point = table.convert(.init(x: rect.midX, y: rect.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: browser.panel.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            browser.panel.sendEvent(event)
         }
+    }
+    func click(_ row: Int) -> Bool { perform { clickRow(row) } }
+    func batch() -> Bool {
+        perform {
+            clickRow(2, flags: .command)
+            clickRow(0)
+            guard browser.batch.ids.count == 2 else { return }
+            browser.useSelection()
+        } && board.string(forType: .string) == "第一行\n示例文本" && board.data(forType: .rtf) == nil
     }
     func press(_ key: String, code: UInt16, flags: NSEvent.ModifierFlags = []) -> Bool {
         perform {
@@ -199,6 +208,7 @@ func checkPaste() throws -> String {
     guard click(0), board.string(forType: .string) == text.string, board.data(forType: .rtf) == rich
         else { return "单击没有写回完整文本" }
     if untrusted {
+        guard batch() else { return "无权限时未复制合并的纯文本" }
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
         guard events() == "" else { return "未授权时发出了粘贴按键" }
         return quiet ? "✓ 未授权时静默复制" : "未授权时出现了额外提示"
@@ -214,6 +224,10 @@ func checkPaste() throws -> String {
     board.setString("新内容", forType: .string)
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
     guard events() == "文图文图", quiet, board.string(forType: .string) == "新内容" else { return "没有静默取消旧粘贴" }
+    guard batch(), waitFor({ events() == "文图文图合" }) else { return "合并后没有在原光标处插入两行文本" }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+    guard events() == "文图文图合", quiet else { return "多选触发多次粘贴或额外提示" }
+    print("✓ 跨应用按点选顺序合并，一次插入原输入框")
     return "✓ 单击富文本和图片、回车、⌘2、仅复制、重新复制取消粘贴"
 }
 

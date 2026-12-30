@@ -214,7 +214,7 @@ func benchmarkPanel(file: URL) throws {
     mark("预览开关")
     let before = board.changeCount
     measure("回车写回大图", iterations: 1) { _ in
-        browser.use(photoID, copyOnly: true)
+        browser.use([photoID], copyOnly: true)
         check(waitFast { !browser.panel.isVisible }, "图片写回")
     }
     mark("大图写回")

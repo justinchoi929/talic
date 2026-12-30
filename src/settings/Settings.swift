@@ -120,15 +120,16 @@ final class Settings: NSObject, NSWindowDelegate {
         shortcut.setAccessibilityLabel(tr("settings.changeShortcut"))
         shortcut.tap = { [weak self] in self?.toggleRecording() }
         pane.addSubview(shortcut)
-        let help = [(tr("keys.select"),"↑   ↓"), (tr("keys.paste"),"↩"), (tr("keys.copy"),"⌘C"),
+        let help = [(tr("keys.select"),"↑   ↓"), (tr("keys.paste"),"↩"),
+                    (tr("batch.paste"),tr("keys.batch")), (tr("keys.copy"),"⌘C"),
                     (tr("keys.plain"),"⇧↩"), (tr("keys.preview"),"⌘Y"), (tr("keys.actions"),"⌘K"),
                     (tr("keys.favorite"),"⌘S"), (tr("keys.delete"),"⌘⌫")]
-        let steps = help.indices.map { 182 + CGFloat($0) * 35 }
-        pane.group(182, 280, lines: Array(steps.dropFirst()))
+        let steps = help.indices.map { 182 + CGFloat($0) * 32 }
+        pane.group(182, CGFloat(help.count)*32, lines: Array(steps.dropFirst()))
         for ((text, keys), y) in zip(help, steps) {
-            pane.line(text, y+8)
+            pane.line(text, y+6, width: 300)
             let caption = label(keys, size: 13, weight: .medium, color: Ink.second)
-            caption.frame = .init(x: 390, y: y+8, width: 92, height: 20)
+            caption.frame = .init(x: 350, y: y+6, width: 132, height: 20)
             caption.alignment = .right
             pane.addSubview(caption)
         }

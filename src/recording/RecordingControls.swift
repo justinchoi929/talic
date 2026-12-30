@@ -1,7 +1,5 @@
 import AppKit
-import CoreText
 
-// 用可见字形的边界对齐圆点和图标，避免单行文本框为下行字母留出的空白。
 private final class RecordingTime: NSView {
     var stringValue = "" {
         didSet {
@@ -13,16 +11,8 @@ private final class RecordingTime: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
         let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        let text = NSAttributedString(string: stringValue, attributes: [.font: font, .foregroundColor: Ink.text])
-        let line = CTLineCreateWithAttributedString(text)
-        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        let origin = CGPoint(x: bounds.midX-ink.midX, y: bounds.midY-ink.midY)
-        let scale = window?.backingScaleFactor ?? 1
-        context.textMatrix = .identity
-        context.textPosition = CGPoint(x: (origin.x*scale).rounded()/scale, y: (origin.y*scale).rounded()/scale)
-        CTLineDraw(line, context)
+        drawCenteredGlyphs(stringValue, in: bounds, font: font, color: Ink.text, view: self)
     }
 }
 

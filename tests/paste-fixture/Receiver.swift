@@ -32,12 +32,20 @@ let listener = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { 
     let attributes = field.textStorage?.attributes(at: start, effectiveRange: nil)
     if attributes?[.attachment] != nil {
         events += "图"
+    } else if board.string(forType: .string) == "第一行\n示例文本" {
+        events += "合"
     } else if let font = attributes?[.font] as? NSFont, font.fontDescriptor.symbolicTraits.contains(.bold) {
         events += "文"
     } else {
         events += "?"
     }
-    let expected = "前" + events.map { $0 == "图" ? "\u{fffc}" : "示例文本" }.joined() + "后"
+    let expected = "前" + events.map { mark -> String in
+        switch mark {
+        case "图": return "\u{fffc}"
+        case "合": return "第一行\n示例文本"
+        default: return "示例文本"
+        }
+    }.joined() + "后"
     if field.string != expected { events += "!" }
     report()
     return nil

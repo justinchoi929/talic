@@ -46,6 +46,7 @@ do {
     try testSearchRelevance()
     try testSearchUse()
     try testPointerUse()
+    try testBatchPaste()
     try testBrowser()
     try testCompactStability()
     try testResize()
