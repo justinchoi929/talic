@@ -24,8 +24,6 @@ Requires macOS 13 or later. Works on both Apple silicon and Intel Macs.
 2. Open Talic and click **Get Started**.
 3. For one-click paste and selected text translation, allow Talic in **System Settings → Privacy & Security → Accessibility**.
 
-Apple hasn’t notarized Talic. If macOS can’t verify the developer, check the [download source and checksums](https://github.com/lineknit/talic/releases/tag/v0.2.0). If you trust the download, go to **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway**. [Apple’s guidance](https://support.apple.com/en-us/102445)
-
 macOS asks for Screen Recording permission the first time you take a screenshot or record your screen. Talic only requests microphone access if you turn it on for a recording. In-image translation requires macOS 15 or later.
 
 ## Updates and feedback
