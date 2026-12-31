@@ -43,15 +43,16 @@
 
 ### 签名和公证
 
-开发包继续使用 `talic.signingIdentity`。在发布机器上用 `security find-identity -v -p codesigning` 找到 **Developer ID Application** 的指纹，配置当前仓库。以下命令中的尖括号内容需换成实际值。
+开发包继续使用 `talic.signingIdentity`。在发布机器上用 `security find-identity -v -p codesigning` 找到 **Developer ID Application** 的指纹。公证使用 [App Store Connect 团队密钥](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)。到「用户和访问 → 集成」获取 Issuer ID、密钥 ID 和对应的 `.p8` 文件。私钥只能下载一次，请放在仓库外妥善保管。
 
 ```sh
 git config --local talic.releaseIdentity "<证书指纹>"
 git config --local talic.notaryProfile Talic-Notary
-xcrun notarytool store-credentials Talic-Notary --apple-id "<Apple 账户>" --team-id "<团队 ID>"
+xcrun notarytool store-credentials Talic-Notary \
+  --key "<私钥文件路径>" --key-id "<密钥 ID>" --issuer "<Issuer ID>"
 ```
 
-在终端的密码提示下输入 [App 专用密码](https://support.apple.com/zh-cn/102654)。也可以用 App Store Connect API 密钥创建同名钥匙串配置。脚本只读取配置名。环境变量 `TALIC_RELEASE_IDENTITY` 和 `TALIC_NOTARY_PROFILE` 分别优先于对应的 Git 配置。
+`notarytool` 验证密钥后将它存入登录钥匙串。Git 本地配置只保存证书指纹和钥匙串配置名。环境变量 `TALIC_RELEASE_IDENTITY` 和 `TALIC_NOTARY_PROFILE` 分别优先于对应的 Git 配置。
 
 运行 `scripts/package-release.sh --notarize <版本号> <构建号>`。脚本为应用启用强化运行时，给应用和 DMG 签名并加上安全时间戳，只提交包含应用的 DMG。Apple [同时为磁盘映像和其中的应用签发票据](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/)。通过公证后，脚本分别为 DMG 和更新用的应用附上票据，通过 Gatekeeper 检查后再生成 ZIP 和签名清单，并解压 ZIP 复查票据。
 
