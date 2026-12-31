@@ -305,10 +305,10 @@
 "shot.scroll" = "Scroll";
 "shot.append" = "Add Next Frame";
 "shot.done" = "Done";
-"shot.pageCount" = "Scrolling  ·  %ld captured  ·  %ld px";
-"shot.scrollHint" = "Scroll down inside the frame. Pause to stitch.";
+"shot.scrollSize" = "Scrolling  ·  %ld × %ld px";
+"shot.scrollHint" = "Scroll down in the frame. Click Done to preview.";
 "shot.same" = "The view hasn’t changed. Scroll down.";
-"shot.overlap" = "No overlap found. Scroll back a little.";
+"shot.overlap" = "Scroll back until you see part of the last section.";
 "shot.limit" = "Image limit reached. Finish this capture.";
 "shot.enlarge" = "Select a larger area";
 

@@ -305,10 +305,10 @@
 "shot.scroll" = "长截图";
 "shot.append" = "手动添加下一屏";
 "shot.done" = "完成";
-"shot.pageCount" = "长截图  ·  %ld 屏  ·  %ld px";
-"shot.scrollHint" = "在框内向下滚动，停下时自动拼接";
+"shot.scrollSize" = "长截图  ·  %ld × %ld px";
+"shot.scrollHint" = "在框内向下滚动，点「完成」预览";
 "shot.same" = "画面没有变化，请继续向下滚动";
-"shot.overlap" = "没有对齐，请往回滚一点再试";
+"shot.overlap" = "往回滚一点，露出上一段内容";
 "shot.limit" = "图片已到长度上限，请先完成截图";
 "shot.enlarge" = "请扩大长截图选区";
 

@@ -523,7 +523,9 @@ private func testShotStitching() throws {
         do { _ = try current.adding(frame); check(false,message) } catch { check(true,message) }
     }
     rejects(base, part(0), "重复画面不追加")
+    rejects(base, part(840), "只剩相似的行轮廓时不能误接")
     rejects(base, part(1270), "无重叠不盲目拼接")
+    testScrollLayout(page)
     do {
         if let screen = NSScreen.main, let display = ShotDisplay(screen) {
             let session = ShotScrollSession(screen:display, area:CGRect(x:120,y:90,width:360,height:424), image:part(0))
@@ -540,8 +542,9 @@ private func testShotStitching() throws {
             }
             if let view=bar?.contentView as? ShotStripBar {
                 view.append.tap?()
-                check(waitFor {view.finish.isEnabled}, "长截图完成拼接后可确认")
+                check(waitFor {view.append.isEnabled}, "长截图完成拼接后可继续添加")
                 try snapshot(view,"shot-scroll")
+                checkScrollBarCenter(view)
                 view.finish.tap?()
                 check(stitched?.height==1263 && bar?.isVisible==false,"长截图进入标注前移除工具栏")
             } else {check(false,"长截图操作条已显示")}
@@ -564,6 +567,104 @@ private func testShotStitching() throws {
         }
         check(mismatches==0,"拼接后多点核对无缺行、倒序或重复像素，异常点 \(mismatches)")
     } catch { check(false,"有重叠的滚动内容应正常拼接 \(error)") }
+}
+
+private func checkScrollBarCenter(_ bar: ShotStripBar) {
+    bar.layoutSubtreeIfNeeded()
+    guard let pixels = bar.bitmapImageRepForCachingDisplay(in: bar.bounds) else {
+        check(false, "取得长截图工具条位图")
+        return
+    }
+    bar.cacheDisplay(in: bar.bounds, to: pixels)
+    let scale = CGFloat(pixels.pixelsWide) / bar.bounds.width
+    let dark = bar.dark
+    // NSTextField 的控件框包含额外留白，按两行实际字形检查整体位置。
+    let rows = (Int(6 * scale)..<pixels.pixelsHigh - Int(6 * scale)).filter { y in
+        stride(from: Int(16 * scale), to: Int(bar.append.frame.minX * scale), by: 2).contains { x in
+            guard let ink = pixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+            return dark ? ink.brightnessComponent > 0.65 : ink.brightnessComponent < 0.55
+        }
+    }
+    guard let first = rows.first, let last = rows.last else { check(false, "工具条文字可见"); return }
+    let center = CGFloat(first + last + 1) / (2 * scale)
+    check(abs(center - bar.finish.frame.midY) <= 1, "长截图两行文字与完成按钮垂直居中，文字中心 \(center)")
+}
+
+private func testScrollLayout(_ page: CGImage) {
+    let width = page.width, height = 714
+    // 固定栏占据选区上下两端，侧栏不跟随正文滚动。
+    func viewport(_ offset: Int, _ length: Int = 714) -> CGImage {
+        let context = CGContext(data: nil, width: width, height: length, bitsPerComponent: 8,
+                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(page, in: CGRect(x: 0, y: length - page.height + offset, width: width, height: page.height))
+        context.setFillColor(gray: 0.85, alpha: 1)
+        context.fill(CGRect(x: 0, y: length - 108, width: width, height: 108))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: 82))
+        for y in stride(from: 0, to: length, by: 34) {
+            context.setFillColor(gray: 0.42, alpha: 1)
+            context.fill(CGRect(x: 0, y: y, width: 96, height: 16))
+        }
+        return context.makeImage()!
+    }
+    var result = ShotStrip(viewport(0))
+    do {
+        for offset in [122, 363, 694, 1056] {
+            result = try result.adding(viewport(offset))
+            check(result.image.height == height + offset, "固定栏不影响正文位移 \(offset)")
+        }
+    } catch {
+        check(false, "带固定页眉、页脚和侧栏的 714 px 选区应能拼接，实际 \(error)")
+        return
+    }
+    let full = NSBitmapImageRep(cgImage: viewport(0, height + 1056))
+    let joined = NSBitmapImageRep(cgImage: result.image)
+    guard full.pixelsHigh == joined.pixelsHigh else { return }
+    let intact = (0..<full.pixelsHigh).allSatisfy { y in
+        [107, 203, 417, 608].allSatisfy { x in full.colorAt(x: x, y: y) == joined.colorAt(x: x, y: y) }
+    }
+    check(intact, "长图正文逐行核对，页眉页脚只保留一次")
+
+    guard let screen = NSScreen.main, let display = ShotDisplay(screen) else { return }
+    let area = CGRect(x: 120, y: 90, width: 360, height: 357)
+    let session = ShotScrollSession(screen: display, area: area, image: viewport(0))
+    defer { session.end() }
+    var controls: Panel?, stitched: CGImage?
+    let frames = [viewport(1150), viewport(331), viewport(694)]
+    var count = 0
+    session.nextImage = {
+        let frame = frames[min(count, frames.count - 1)]
+        count += 1
+        return frame
+    }
+    session.onFinish = { stitched = $0 }
+    session.show { size in
+        let panel = Panel(size: size)
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        controls = panel
+        return panel
+    }
+    guard let bar = controls?.contentView as? ShotStripBar else { check(false, "长截图工具栏就绪"); return }
+    func shows(_ text: String) -> Bool {
+        bar.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == text }
+    }
+    bar.append.tap?()
+    check(waitFor { shows(tr("shot.overlap")) } && shows(tr("shot.scrollSize", width, height)),
+          "一次滚得过远时保留已经截好的部分")
+    // 往回滚到有重叠的位置，接着滚到终点并立刻点完成。只有中间帧能把前后两屏连起来。
+    for t in [0.0, 0.03, 0.06, 0.12, 0.15] { session.scrolled(at: t) }
+    bar.finish.tap?()
+    let completed = waitFor { stitched != nil }
+    check(completed && stitched?.height == height + 694 && count == frames.count,
+          "连续滚动时取中间帧，点完成时等最后一次拼接，实际 \(count) 帧，\(stitched?.height ?? 0) px")
+    let cancelled = ShotScrollSession(screen: display, area: area, image: viewport(0))
+    var captured = false
+    cancelled.nextImage = { captured = true; return frames[1] }
+    cancelled.scrolled(at: 0)
+    cancelled.end()
+    pump(0.25)
+    check(!captured, "长截图取消后不再取帧")
 }
 
 private func testImageMenu(_ prefs: Preferences, _ picture: CGImage) throws {
