@@ -1,6 +1,6 @@
 # Talic 应用更新
 
-[下载版](https://github.com/lineknit/talic/releases/latest)使用 GitHub Releases 检查更新。日常构建、打包和测试都留在本地，不推送或打标签。
+[下载版](https://github.com/lineknit/talic/releases/latest)使用 GitHub Releases 检查更新。只有显式指定 `--notarize` 才会把安装包交给 Apple 公证。打包脚本不会创建 Git 标签或发布到 GitHub。
 
 ## 面板交互
 
@@ -39,9 +39,28 @@
 
 ## 下载版
 
-在本机运行 `scripts/package-release.sh <版本号> <构建号>`。只有明确指定版本和构建号才会构建。截图功能需要 macOS 14 或更新的 SDK，图内翻译需要 macOS 15 SDK 和 Swift 6 或更新版本。默认取 `xcrun --show-sdk-path`，可用 `TALIC_SDKROOT` 指定。当前机器使用项目内的 Swift 6.0.3 和 macOS 15.2 SDK 编译两种架构，最低运行系统仍是 macOS 13。目标目录为 `.build/release/<版本号>/`，不会覆盖已经存在的包。
+使用 Swift 6 和 macOS 15 或更新的 SDK 编译 arm64 和 x86_64，最低运行系统为 macOS 13。默认使用 `xcrun --show-sdk-path`，可用 `TALIC_SDKROOT` 指定。产物放在 `.build/release/<版本号>/`，已有目录不会被覆盖。
 
-- 代码签名从 `TALIC_RELEASE_IDENTITY` 或当前 Git 仓库的 `talic.releaseIdentity` 获取。两套应用签名分别用于开发和分发。沿用同一用途的身份有助于保留辅助功能权限。自签名不提供 Apple 公证。
+### 签名和公证
+
+开发包继续使用 `talic.signingIdentity`。在发布机器上用 `security find-identity -v -p codesigning` 找到 **Developer ID Application** 的指纹，配置当前仓库。以下命令中的尖括号内容需换成实际值。
+
+```sh
+git config --local talic.releaseIdentity "<证书指纹>"
+git config --local talic.notaryProfile Talic-Notary
+xcrun notarytool store-credentials Talic-Notary --apple-id "<Apple 账户>" --team-id "<团队 ID>"
+```
+
+在终端的密码提示下输入 [App 专用密码](https://support.apple.com/zh-cn/102654)。也可以用 App Store Connect API 密钥创建同名钥匙串配置。脚本只读取配置名。环境变量 `TALIC_RELEASE_IDENTITY` 和 `TALIC_NOTARY_PROFILE` 分别优先于对应的 Git 配置。
+
+运行 `scripts/package-release.sh --notarize <版本号> <构建号>`。脚本为应用启用强化运行时，给应用和 DMG 签名并加上安全时间戳，只提交包含应用的 DMG。Apple [同时为磁盘映像和其中的应用签发票据](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/)。通过公证后，脚本分别为 DMG 和更新用的应用附上票据，通过 Gatekeeper 检查后再生成 ZIP 和签名清单，并解压 ZIP 复查票据。
+
+如果收到公证编号后断网或中断，运行 `scripts/package-release.sh --resume <公证工作目录>`。用脚本退出时打印的目录即可。它会接着查询原来的申请，沿用同一份应用和 DMG，不会再次上传。
+
+省略 `--notarize` 可在本机试打包，不向 Apple 提交公证。这种包仅供本机验证。应用内更新仍需要原来的更新私钥。
+
+### 更新文件
+
 - 更新清单使用独立的 Ed25519 密钥。发布私钥留在签名机器上，文件权限为 0600。用 `TALIC_RELEASE_UPDATE_KEY` 指定密钥路径。备份私钥时使用加密存储。公钥记录在 `resources/UpdatePublicKey.txt`，不一致时打包会停止。已发布的客户端只接受原公钥签署的清单。
 - 打包机通过 `DMGBUILD` 指定 dmgbuild 可执行文件，也可使用 PATH 中的 dmgbuild 或 uvx。当前验证版本为 dmgbuild 2.0.0。该依赖只用于制作 DMG。脚本先给通用应用签名，从这同一份应用生成手动安装用的 `Talic-<版本号>.dmg` 和更新用的 `Talic-<版本号>.zip`。挂载磁盘映像后核对文件、签名和 Applications 链接，把各个包和 `latest.json` 的摘要写进 `Talic-<版本号>-sha256.txt`。
 - 首次发布的 0.1.0 只在发现更高构建号时请求固定的 `Talic.zip`。后续构建还会生成指向同一份 ZIP 的 `Talic.zip` 硬链接，发布时一并上传，供 0.1.0 用户升级。更新清单始终使用 `latest.json`，发布页的显示名用 `Talic-<版本号>-latest.json`。

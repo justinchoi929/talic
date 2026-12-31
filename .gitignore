@@ -7,5 +7,8 @@ xcuserdata/
 *.key
 *.pem
 *.p12
+*.p8
+*.pfx
+*.certSigningRequest
 .env
 *.sqlite3*
