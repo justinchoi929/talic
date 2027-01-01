@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/lineknit/talic/releases/download/v0.2.0/Talic-0.2.0.dmg">下载 Talic</a></strong> ·
+  <strong><a href="https://github.com/lineknit/talic/releases/download/v0.3.0/Talic-0.3.0.dmg">下载 Talic</a></strong> ·
   <a href="#安装说明">安装说明</a>
 </p>
 
