@@ -49,9 +49,37 @@ func testSelectionTranslation() throws {
     lookup.start(0, point: .zero) { results.append($0?.text ?? "-") }
     check(waitFor { !lookup.pending } && results == ["history", "current"], "过期回复和已取消的请求不会覆盖下一次选区")
 
+    let paper = "We measure the computational over-\nhead of in-context learning across\nseveral tasks. We also test agen-\ntic systems."
+    let paragraph = "We measure the computational overhead of in-context learning across several tasks. We also test agentic systems."
+    let reflow = TranslationText.reflow
+    check(reflow(paper.replacingOccurrences(of: "\n", with: "\r\n\r\n")) == paragraph,
+          "文稿每行都夹着空行时仍能识别连续正文")
+    check(reflow("An in-\ncontext example of real-\nworld trans\u{ad}\nlation.") ==
+          "An in-context example of real-world translation.", "复合词保留连字符，软连字符接回原词")
+    check(reflow("The first line\r\ncontinues here.\n\nA second\u{2028}paragraph.") ==
+          "The first line continues here.\n\nA second paragraph.", "保留真正的段落分隔")
+    let items = "Checklist:\n1. Choose a file\n2. Save a copy\n• Keep the original\n• Close the window"
+    check(reflow(items) == items, "编号和项目符号不与上一行连在一起")
+    check(reflow("第一段的后半\n部分。\n\n接下来是\n第二段。") == "第一段的后半部分。\n\n接下来是第二段。",
+          "中文换行接回原句，不多加空格")
+    check(reflow("Abstract\nThe estimate rose by\n3.14 percent.\u{2029}We repeat the test.") ==
+          "Abstract\nThe estimate rose by 3.14 percent.\n\nWe repeat the test.",
+          "标题与正文分开，行首小数不误当编号，保留段落分隔符")
+    let notes = "The first point is complete.\n\nanother example follows.\n\none last observation."
+    check(reflow(notes) == notes, "小写开头的完整段落不按双倍行距合并")
+    check(reflow("We support PDF-\nbased reports at https://example.org/read-\nme") ==
+          "We support PDF-based reports at https://example.org/read-me", "缩写和链接的连字符不丢失")
+    let code = "let sizes = [\n    12,\n    14\n]"
+    let links = "https://example.org/one\nhttps://example.org/two"
+    check(reflow(code) == code && reflow(links) == links, "保留代码缩进和单独成行的链接")
+    let changed = "已合并内容。\n\n另一个段落。"
+    check(TranslationText.restoreBreaks(in: changed, from: items) == changed, "译文段数发生变化时不截断或重排")
+
     var replies = [TranslationEngine.Completion]()
-    let engine = TranslationEngine { pair, lines, done in
+    var sent = [String]()
+    let engine = TranslationEngine { _, lines, done in
         check(lines.count == 1 && !lines[0].isEmpty, "只把选区交给翻译引擎")
+        sent = lines
         replies.append(done)
         return NSView()
     }
@@ -99,10 +127,22 @@ func testSelectionTranslation() throws {
     card.outsideInteraction(key(53, "", []))
     check(dismissed == 3, "未注册的按键与普通 Esc 仍收起译文")
     card.dismiss()
-    let other = SelectionTranslation("hello", anchor: anchor, engine: engine)
+    let checklist = SelectionTranslation("To do:\n1. Save\n2. Close\n\nDone.", anchor: anchor, engine: engine)
+    checklist.panel.alphaValue = 0
+    checklist.panel.ignoresMouseEvents = true
+    checklist.onCopy = { copied = $0 }
+    checklist.show()
+    replies.last?(.success(["待办：\n\n1. 保存\n\n2. 关闭\n\n完成。"]))
+    check(waitFor { checklist.translation != nil }, "收到清单译文")
+    checklist.copy.tap?()
+    check(copied == "待办：\n1. 保存\n2. 关闭\n\n完成。" && copied == checklist.translation,
+          "展示和复制的译文都去掉系统在列表中多加的空行，保留段落")
+    checklist.dismiss()
+    let other = SelectionTranslation(paper, anchor: anchor, engine: engine)
     other.panel.alphaValue = 0
     other.panel.ignoresMouseEvents = true
     other.show()
+    check(sent == [paragraph], "论文选区接回行尾断词，整段翻译")
     other.dismiss()
     replies.last?(.success(["迟到的译文"]))
     pump(0.02)

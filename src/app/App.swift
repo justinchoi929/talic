@@ -309,7 +309,7 @@ final class App: NSObject, NSApplicationDelegate {
             guard let selected, !self.prefs.excluded.contains(bundle) else { self.show(); return }
             guard let engine = self.screenshots.translationEngine,
                   let anchor = TranslationAnchor.resolve(selected.bounds, mouse: mouse) else {
-                self.screenshots.translateText(selected.text)
+                self.screenshots.translateText(TranslationText.reflow(selected.text))
                 return
             }
             self.presentSelection(selected.text, anchor: anchor, engine: engine)

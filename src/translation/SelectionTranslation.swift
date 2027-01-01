@@ -63,7 +63,8 @@ final class SelectionTranslation {
     var onCopy: ((String) -> Void)?
     var onClipboard: (() -> Void)?
 
-    init(_ text: String, anchor: TranslationAnchor, engine: TranslationEngine) {
+    init(_ selection: String, anchor: TranslationAnchor, engine: TranslationEngine) {
+        let text = TranslationText.reflow(selection)
         self.text = text
         self.anchor = anchor
         self.engine = engine
@@ -158,7 +159,8 @@ final class SelectionTranslation {
                 guard let self, self.session == version else { return }
                 self.host?.removeFromSuperview()
                 self.host = nil
-                if case .success(let values) = response, let value = values.first, !value.isEmpty {
+                if case .success(let values) = response, let result = values.first, !result.isEmpty {
+                    let value = TranslationText.restoreBreaks(in: result, from: self.text)
                     self.translation = value
                     self.display(value)
                 } else {
