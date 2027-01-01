@@ -155,10 +155,7 @@ final class Screenshots {
         session.onFinish = { [weak self] joined in
             guard let self else { return }
             self.scrolling = nil
-            let bounds = CGRect(origin: .zero, size: screen.frame.size).insetBy(dx: 30, dy: 88)
-            let shot = ShotImage.fit(joined, in: bounds, scale: screen.scale)
-            let view = self.addCanvas(screen, image: shot, windows: [], mode: .display)
-            view.window?.makeKeyAndOrderFront(nil)
+            self.preview(joined, on: screen)
         }
         session.onCancel = { [weak self] in self?.cancel() }
         scrolling = session
@@ -178,8 +175,20 @@ final class Screenshots {
         }
     }
 
+    private func preview(_ image: CGImage, on screen: ShotDisplay, historyAction: ImageAction? = nil) {
+        let bounds = CGRect(origin: .zero, size: screen.frame.size).insetBy(dx: 28, dy: 88)
+        let natural = CGSize(width: CGFloat(image.width) / screen.scale, height: CGFloat(image.height) / screen.scale)
+        let zoomable = historyAction == nil || natural.height > bounds.height || natural.width > bounds.width
+        let shot = zoomable ? ShotImage(image, frame: CGRect(origin: .zero, size: natural)) :
+            ShotImage.fit(image, in: bounds, scale: screen.scale)
+        let view = addCanvas(screen, image: shot, windows: [], mode: .display,
+                             translatingHistory: historyAction == .translate, zoomable: zoomable)
+        view.window?.makeKeyAndOrderFront(nil)
+        if historyAction == .translate { view.perform(.translate) }
+    }
+
     private func addCanvas(_ display: ShotDisplay, image: ShotImage, windows: [ShotWindow], mode: ShotMode,
-                           canPickScreen: Bool = false, translatingHistory: Bool = false) -> ShotCanvas {
+                           canPickScreen: Bool = false, translatingHistory: Bool = false, zoomable: Bool = false) -> ShotCanvas {
         let size = display.frame.size
         let panel = makePanel(size)
         panel.level = .screenSaver
@@ -188,7 +197,7 @@ final class Screenshots {
         panel.acceptsMouseMovedEvents = true
         panel.title = tr("shot.start")
         let canvas = ShotCanvas(size: size, image: image, windows: windows, topInset: display.inset,
-                                canPickScreen: canPickScreen)
+                                canPickScreen: canPickScreen, zoomable: zoomable)
         canvas.select(mode)
         panel.contentView = canvas
         canvas.onCancel = { [weak self] in self?.cancel() }
@@ -207,7 +216,11 @@ final class Screenshots {
         canvas.onDelay = { [weak self, weak canvas] delay in self?.start(canvas?.mode ?? .area, delay: delay) }
         canvas.onFinish = { [weak self, weak canvas, weak panel] action, output, area in
             guard let self, let panel, let canvas else { return }
-            let screenRect = panel.convertToScreen(canvas.convert(area, to: nil))
+            let placement = canvas.zoom.map {
+                CGRect(x: $0.viewport.midX - area.width / 2, y: $0.viewport.midY - area.height / 2,
+                       width: area.width, height: area.height)
+            } ?? area
+            let screenRect = panel.convertToScreen(canvas.convert(placement, to: nil))
             if action == .translate, let engine = self.translationEngine,
                let view = canvas.translate(output, with: engine) {
                 for other in self.panels where other !== panel { other.orderOut(nil) }
@@ -320,18 +333,14 @@ final class Screenshots {
                 onError?(tr("shot.imageError"))
                 return
             }
-            let bounds = CGRect(origin: .zero, size: display.frame.size).insetBy(dx: 28, dy: 88)
-            let shot = ShotImage.fit(image, in: bounds, scale: display.scale)
             if action == .pin {
-                let size = shot.frame.size
+                let bounds = CGRect(origin: .zero, size: display.frame.size).insetBy(dx: 28, dy: 88)
+                let size = ShotImage.fit(image, in: bounds, scale: display.scale).frame.size
                 let origin = CGPoint(x: screen.frame.midX - size.width/2, y: screen.frame.midY - size.height/2)
                 pin(image, frame: CGRect(origin: origin, size: size))
                 return
             }
-            let view = addCanvas(display, image: shot, windows: [], mode: .display,
-                                 translatingHistory: action == .translate)
-            view.window?.makeKeyAndOrderFront(nil)
-            if action == .translate { view.perform(.translate) }
+            preview(image, on: display, historyAction: action)
         }
     }
 

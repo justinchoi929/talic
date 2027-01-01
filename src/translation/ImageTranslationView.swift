@@ -4,6 +4,7 @@ import AppKit
 final class ImageTranslationView: TopView {
     let original: CGImage
     let area: CGRect
+    private var zoom: ShotZoom? { (superview as? ShotCanvas)?.zoom }
     let bar = ShotBar(frame: .zero)
     let back = ShotButton(glyph: "chevron.left", hint: tr("shot.back") + " (Esc)")
     let language = ShotButton(glyph: "chevron.down", hint: tr("image.language"))
@@ -217,12 +218,21 @@ final class ImageTranslationView: TopView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 && area.contains(convert(event.locationInWindow, from: nil)) { export(.copy) }
+        let point = convert(event.locationInWindow, from: nil)
+        let visible = zoom.map { $0.project(area).intersection($0.viewport) } ?? area
+        if event.clickCount == 2 && visible.contains(point) { export(.copy) }
+        else if let zoom, visible.contains(point) || zoom.hitsThumb(point) {
+            (superview as? ShotCanvas)?.beginPan(at: point)
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) { onBack?() }
 
     override func draw(_ dirtyRect: NSRect) {
+        if let zoom {
+            zoom.drawImage(showingOriginal ? original : translated ?? original, in: area)
+            return
+        }
         preview.draw(in: area, from: .zero, operation: .copy, fraction: 1, respectFlipped: true,
                      hints: [.interpolation: NSImageInterpolation.high])
         outline(area.insetBy(dx: -1, dy: -1), NSColor(hex: 0x287BFF), radius: 3, width: 1.2)
@@ -270,5 +280,6 @@ final class ImageTranslationView: TopView {
             (area.minY - height - 12 >= safeFrame.minY ? area.minY - height - 12 : area.maxY-height-12)
         bar.frame = CGRect(x: round(area.midX-x/2), y: round(y), width: x, height: height)
             .moved(by: .zero, within: safeFrame)
+        zoom?.place(beside: bar, inside: safeFrame, above: false)
     }
 }

@@ -159,6 +159,7 @@ func testScreenshots() throws {
     let picture = sampleDocument()
     try testShotPixels(picture)
     try testShotStitching()
+    try testShotZoom()
     try testShotCanvas(picture)
     try testShotController(prefs,picture)
     try testPanelCapture(picture)
