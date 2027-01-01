@@ -144,7 +144,8 @@ final class Screenshots {
     }
 
     private func startScroll(_ screen: ShotDisplay, _ area: CGRect, _ image: CGImage) {
-        hideCanvases()
+        // 连续取帧就绪前保留框选画布，避免页面先滚走、首帧却还没送达。
+        setBusy(true)
         let session = ShotScrollSession(screen: screen, area: area, image: image)
         let excluded = prefs.excluded
         let region = CGRect(x: (area.minX*screen.scale).rounded()/screen.scale,
@@ -161,7 +162,20 @@ final class Screenshots {
         }
         session.onCancel = { [weak self] in self?.cancel() }
         scrolling = session
-        session.show(makePanel: makePanel)
+        session.follow(region) {
+            try await ShotSource.displayFilter(screen, ignoring: excluded)
+        } ready: { [weak self, weak session] in
+            guard let self, let session else { return }
+            self.hideCanvases()
+            session.show(makePanel: self.makePanel)
+        }
+    }
+
+    // 过滤器按进程排除应用。新启动受保护的应用后，每次单帧取图都要重建过滤器。
+    func applicationLaunching(_ bundle: String) {
+        if scrolling != nil && (prefs.excluded.contains(bundle) || PasteboardIO.passwordApps.contains(bundle)) {
+            scrolling?.stopFollowing()
+        }
     }
 
     private func addCanvas(_ display: ShotDisplay, image: ShotImage, windows: [ShotWindow], mode: ShotMode,

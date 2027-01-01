@@ -339,9 +339,10 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     @objc private func applicationLaunching(_ note: Notification) {
-        guard recorder.isActive,
+        guard recorder.isActive || screenshots.isScrolling,
               let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               let bundle = app.bundleIdentifier else { return }
+        screenshots.applicationLaunching(bundle)
         recorder.applicationLaunching(bundle)
     }
 

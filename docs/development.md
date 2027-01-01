@@ -40,7 +40,7 @@ If Quick Paste stops working after a change of signing identity, remove the old 
 - [Pasteboard.swift](../src/clipboard/Pasteboard.swift) reads and writes the clipboard. [Actions.swift](../src/panel/Actions.swift) coordinates pasting into the original app.
 - [History.swift](../src/clipboard/History.swift) handles SQLite and retention. [SearchText.swift](../src/clipboard/SearchText.swift) builds the search index.
 - [BrowserView.swift](../src/panel/BrowserView.swift), [HistoryList.swift](../src/panel/HistoryList.swift) and [Preview.swift](../src/panel/Preview.swift) draw the panel.
-- [Screenshots.swift](../src/screenshots/Screenshots.swift) manages capture, cancellation and export. [ShotSource.swift](../src/screenshots/ShotSource.swift) uses ScreenCaptureKit for capture and Vision for text and QR codes. [ShotStrip.swift](../src/screenshots/ShotStrip.swift) joins overlapping regions as you scroll down.
+- [Screenshots.swift](../src/screenshots/Screenshots.swift) manages capture, cancellation and export. [ShotSource.swift](../src/screenshots/ShotSource.swift) uses ScreenCaptureKit for capture and Vision for text and QR codes. [ShotStrip.swift](../src/screenshots/ShotStrip.swift) tracks the page as you scroll up or down and adds new content at either end.
 - [ShotCanvas.swift](../src/screenshots/ShotCanvas.swift) handles selection and markup. [ShotImage.swift](../src/screenshots/ShotImage.swift) renders at the original pixel size. [ShotExtras.swift](../src/screenshots/ShotExtras.swift) handles pinned images and the system Translate command.
 - [English](../resources/en.lproj) and [Simplified Chinese](../resources/zh-Hans.lproj) use the same keys. Keep format placeholders in the same order.
 
@@ -111,7 +111,7 @@ macOS 会用应用的[代码签名身份](https://developer.apple.com/documentat
 - 菜单栏和窗口入口在 [App.swift](../src/app/App.swift)。读取剪贴板和向原应用发送粘贴按键的逻辑在 [Pasteboard.swift](../src/clipboard/Pasteboard.swift) 和 [Actions.swift](../src/panel/Actions.swift)。
 - 按住 ⌘ 点一条文字，或右键选「多选」。接着按粘贴顺序点选其他记录，可以边搜边选。再点一次取消选中。默认每条占一行，也可以改用空格或逗号分隔。按回车合并粘贴，⌘C 只复制，Esc 取消多选。
 - 存储与清理见 [History.swift](../src/clipboard/History.swift)，拼音索引见 [SearchText.swift](../src/clipboard/SearchText.swift)。
-- [Screenshots.swift](../src/screenshots/Screenshots.swift) 管理截图、取消和导出。[ShotSource.swift](../src/screenshots/ShotSource.swift) 用 ScreenCaptureKit 按需取帧，用 Vision 在本机识别文字和二维码。[ShotStrip.swift](../src/screenshots/ShotStrip.swift) 按相邻两屏的重叠区域拼接长图。
+- [Screenshots.swift](../src/screenshots/Screenshots.swift) 管理截图、取消和导出。[ShotSource.swift](../src/screenshots/ShotSource.swift) 用 ScreenCaptureKit 取帧，用 Vision 在本机识别文字和二维码。[ShotStrip.swift](../src/screenshots/ShotStrip.swift) 跟踪页面上下滚动的位置，只在长图两端补上新内容。
 - [ShotCanvas.swift](../src/screenshots/ShotCanvas.swift) 处理框选和标注，[ShotImage.swift](../src/screenshots/ShotImage.swift) 按原图像素导出。[ShotExtras.swift](../src/screenshots/ShotExtras.swift) 包含贴图和系统翻译。
 - 按 ⌘'（Command 加单引号）截图，打开的剪贴板面板、菜单和划词译文会留在画面里。点相机则先收起面板，方便截取后面的内容。在「设置 → 截图」可改键，录入时按 Delete 停用。
 - 双击选区或按回车复制。将指针移到标注工具上可查看快捷键。按 M 启用马赛克，再按一次可移动选区。T 识别文字，G 翻译，P 贴图，⌘S 保存 PNG。右键处理历史图片无需屏幕录制权限。在 macOS 15 及以上系统，G 直接在选区内显示译文，空格切换原图与译图。回车、保存和贴图都使用当前所见的图片，双页图标可单独复制译文。

@@ -575,7 +575,7 @@ extension ShotCanvas {
         if let cursor, area == nil, mode == .area, !busy, image.frame.contains(cursor) {
             drawLoupe(at: cursor)
         }
-        if busy {
+        if busy && mode != .scroll {
             let box = CGRect(x: bounds.midX-73, y: bounds.midY-18, width: 146, height: 36)
             fill(box, NSColor.black.withAlphaComponent(0.8), radius: 14)
             drawLine(tr("shot.busy"), in: box, font: uiFont(13,.medium), color: .white, align: .center)

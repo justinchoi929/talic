@@ -66,7 +66,7 @@ enum ShotError: Error {
     }
 }
 
-// 屏幕与窗口都只按需读取一帧。整个流程不落临时图片，也不请求音频。
+// 普通截图只取一帧，长截图只在选区内连续取帧。两者都不写临时图片，也不请求音频。
 enum ShotSource {
     static func hiddenApps(_ content: SCShareableContent, _ excluded: Set<String>) -> [SCRunningApplication] {
         content.applications.filter {
@@ -75,11 +75,15 @@ enum ShotSource {
         }
     }
 
-    static func region(_ rect: CGRect, on screen: ShotDisplay, ignoring excluded: Set<String>) async throws -> CGImage {
+    static func displayFilter(_ screen: ShotDisplay, ignoring excluded: Set<String>) async throws -> SCContentFilter {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         try Task.checkCancellation()
         guard let display = content.displays.first(where: { $0.displayID == screen.id }) else { throw ShotError.capture }
-        let filter = SCContentFilter(display: display, excludingApplications: hiddenApps(content, excluded), exceptingWindows: [])
+        return SCContentFilter(display: display, excludingApplications: hiddenApps(content, excluded), exceptingWindows: [])
+    }
+
+    static func region(_ rect: CGRect, on screen: ShotDisplay, ignoring excluded: Set<String>) async throws -> CGImage {
+        let filter = try await displayFilter(screen, ignoring: excluded)
         return try await image(filter: filter, size: rect.size, scale: screen.scale, region: rect)
     }
 
@@ -126,8 +130,7 @@ enum ShotSource {
         return try await image(filter: filter, size: window.frame.size, scale: scale)
     }
 
-    static func image(filter: SCContentFilter, size: CGSize, scale: CGFloat, legacy: Bool = false,
-                      region: CGRect? = nil) async throws -> CGImage {
+    static func configuration(size: CGSize, scale: CGFloat, region: CGRect?) throws -> SCStreamConfiguration {
         let width = Int((size.width * scale).rounded()), height = Int((size.height * scale).rounded())
         guard width > 0, height > 0, width <= 100_000_000 / height else { throw ShotError.tooLarge }
         let config = SCStreamConfiguration()
@@ -138,12 +141,82 @@ enum ShotSource {
         config.capturesAudio = false
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.scalesToFit = true
+        return config
+    }
+
+    static func image(filter: SCContentFilter, size: CGSize, scale: CGFloat, legacy: Bool = false,
+                      region: CGRect? = nil) async throws -> CGImage {
+        let config = try configuration(size: size, scale: scale, region: region)
         if #available(macOS 14.0, *), !legacy {
             config.ignoreShadowsSingleWindow = true
             return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         }
         // macOS 13 没有单帧 API，取得首个完整帧立即停止。
         return try await FirstScreenFrame().read(filter, config)
+    }
+
+    static func screenImage(_ sample: CMSampleBuffer) throws -> CGImage? {
+        guard sample.isValid,
+              let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              info.first?[.status] as? Int == SCFrameStatus.complete.rawValue,
+              let pixels = sample.imageBuffer else { return nil }
+        var image: CGImage?
+        guard VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &image) == noErr, let image else {
+            throw ShotError.capture
+        }
+        return image
+    }
+}
+
+// 长截图只在选区存续时订阅屏幕变化。回调和停止都在主队列，不缓存整段滚动。
+final class ShotScrollFrames: NSObject, SCStreamOutput, SCStreamDelegate {
+    private var stream: SCStream?
+    private var startup: Task<Void, Never>?
+    private(set) var active = false
+    var onFrame: ((CMSampleBuffer) -> Void)?
+    var onStop: (() -> Void)?
+
+    func start(in rect: CGRect, scale: CGFloat, filter: @escaping () async throws -> SCContentFilter,
+               ready: @escaping () -> Void) {
+        startup = Task { @MainActor [weak self] in
+            defer { ready() }
+            do {
+                let source = try await filter()
+                try Task.checkCancellation()
+                guard let self else { return }
+                let config = try ShotSource.configuration(size: rect.size, scale: scale, region: rect)
+                config.minimumFrameInterval = .zero
+                config.queueDepth = 5
+                let stream = SCStream(filter: source, configuration: config, delegate: self)
+                try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
+                self.stream = stream
+                try await stream.startCapture()
+                if Task.isCancelled { try? await stream.stopCapture(); return }
+                self.active = true
+            } catch {
+                // 无法启动时沿用单帧取图。
+                self?.stop()
+            }
+        }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        if self.stream === stream, type == .screen { onFrame?(sample) }
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.stream === stream else { return }
+            self.onStop?()
+        }
+    }
+
+    func stop() {
+        startup?.cancel()
+        startup = nil
+        if active { stream?.stopCapture { _ in } }
+        active = false
+        stream = nil
     }
 }
 
@@ -189,16 +262,10 @@ private final class FirstScreenFrame: NSObject, SCStreamOutput, SCStreamDelegate
     func stream(_ stream: SCStream, didStopWithError error: Error) { fail(error) }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard waiting != nil, type == .screen, sample.isValid,
-              let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
-              let status = info.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue,
-              let pixels = sample.imageBuffer else { return }
-        var image: CGImage?
-        guard VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &image) == noErr, let image else {
-            finish(.failure(ShotError.capture))
-            return
-        }
-        finish(.success(image))
+        guard waiting != nil, type == .screen else { return }
+        do {
+            if let image = try ShotSource.screenImage(sample) { finish(.success(image)) }
+        } catch { finish(.failure(error)) }
     }
 }
 

@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import CoreImage
+import ScreenCaptureKit
 
 func shotKey(_ code: UInt16, _ char: String = "", _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
     NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
@@ -502,6 +503,11 @@ private func testShotController(_ prefs: Preferences, _ picture: CGImage) throws
 }
 
 private func testShotStitching() throws {
+    let region = CGRect(x: 12.5, y: 18.5, width: 925.5, height: 429.5)
+    let config = try ShotSource.configuration(size: region.size, scale: 2, region: region)
+    check(config.width == 1851 && config.height == 859 && config.sourceRect == region,
+          "半点边界的选区在连续取帧时保留原始像素尺寸")
+    check(!config.capturesAudio && !config.showsCursor, "长截图不采集声音或指针")
     let width = 720, height = 2348
     let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:width,pixelsHigh:height,
                     bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,
@@ -554,7 +560,8 @@ private func testShotStitching() throws {
         let final = try third.adding(part(1500))
         check(second.image.height == 1263 && third.image.height == 1872 && final.image.height == height, "重叠去重后总高度准确")
         check(final.pages == 4, "长截图统计实际帧数")
-        rejects(third,part(415),"向上滚动不重复内容")
+        let revisited = try third.adding(part(415))
+        check(revisited.image === third.image && revisited.pages == third.pages, "向上滚回已截区域不重复内容")
         let actual = NSBitmapImageRep(cgImage:final.image)
         let expected = NSBitmapImageRep(cgImage:page)
         var mismatches = 0
@@ -593,7 +600,7 @@ private func checkScrollBarCenter(_ bar: ShotStripBar) {
 private func testScrollLayout(_ page: CGImage) {
     let width = page.width, height = 714
     // 固定栏占据选区上下两端，侧栏不跟随正文滚动。
-    func viewport(_ offset: Int, _ length: Int = 714) -> CGImage {
+    func viewport(_ offset: Int, _ length: Int = 714, pulse: Int? = nil) -> CGImage {
         let context = CGContext(data: nil, width: width, height: length, bitsPerComponent: 8,
                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -605,8 +612,40 @@ private func testScrollLayout(_ page: CGImage) {
             context.setFillColor(gray: 0.42, alpha: 1)
             context.fill(CGRect(x: 0, y: y, width: 96, height: 16))
         }
+        if let pulse {
+            context.setFillColor(gray: 0.1, alpha: 1)
+            context.fill(CGRect(x: 360, y: length - 70 + pulse, width: 32, height: 12))
+        }
         return context.makeImage()!
     }
+    do {
+        let frame = ShotStrip(viewport(0, pulse: 0))
+        _ = try frame.adding(viewport(0, pulse: 6))
+        check(false, "只有页眉的进度指示变化时不能接图")
+    } catch ShotStrip.Failure.unchanged {
+        check(true, "停稳后页眉还在动，正文没滚动就不报错")
+    } catch { check(false, "只更新进度时不应提示拼接失败，实际 \(error)") }
+    // 页面分两次绘制。先交付只有半屏更新的画面，再交付完整帧。
+    do {
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
+        for delta in [-70, 70] {
+            let last = viewport(350), next = viewport(350 + delta)
+            let start = try ShotStrip(viewport(350 - delta)).adding(last)
+            for y in [0, height / 2] {
+                let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                        bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                context.draw(last, in: rect)
+                context.clip(to: CGRect(x: 0, y: y, width: width, height: height / 2))
+                context.draw(next, in: rect)
+                var strip = start
+                do { strip = try start.adding(context.makeImage()!) }
+                catch ShotStrip.Failure.unchanged {}
+                strip = try strip.adding(next)
+                check(strip.image.height == height + 2 * abs(delta), "半屏先刷新时只接一次，位移 \(delta)，起点 \(y)")
+            }
+        }
+    } catch { check(false, "分段刷新后能接上完整画面，实际 \(error)") }
     var result = ShotStrip(viewport(0))
     do {
         for offset in [122, 363, 694, 1056] {
@@ -618,17 +657,46 @@ private func testScrollLayout(_ page: CGImage) {
         return
     }
     let full = NSBitmapImageRep(cgImage: viewport(0, height + 1056))
-    let joined = NSBitmapImageRep(cgImage: result.image)
-    guard full.pixelsHigh == joined.pixelsHigh else { return }
-    let intact = (0..<full.pixelsHigh).allSatisfy { y in
-        [107, 203, 417, 608].allSatisfy { x in full.colorAt(x: x, y: y) == joined.colorAt(x: x, y: y) }
+    func matchesPage(_ strip: ShotStrip) -> Bool {
+        let joined = NSBitmapImageRep(cgImage: strip.image)
+        return joined.pixelsHigh == full.pixelsHigh && (0..<full.pixelsHigh).allSatisfy { y in
+            [107, 203, 417, 608].allSatisfy { x in full.colorAt(x: x, y: y) == joined.colorAt(x: x, y: y) }
+        }
     }
-    check(intact, "长图正文逐行核对，页眉页脚只保留一次")
+    check(matchesPage(result), "长图正文逐行核对，页眉页脚只保留一次")
+    do {
+        var upward = ShotStrip(viewport(1056))
+        for offset in [1036, 694, 363, 122, 0] {
+            upward = try upward.adding(viewport(offset))
+            check(upward.image.height == height + 1056 - offset, "上翻聊天记录时向顶部接图 \(offset)")
+        }
+        check(matchesPage(upward), "向上和向下截取同一段内容，拼接结果一致")
+        let revisit = try upward.adding(viewport(122))
+        check(revisit.image === upward.image, "上翻时往回滚不重复已有内容")
+
+        // 从中间开始，先向下，再跨过起点向上，最后反向越过原来的底部。
+        var mixed = ShotStrip(viewport(363))
+        for (offset, growth) in [(694, 331), (543, 331), (241, 453), (0, 694),
+                                 (122, 694), (363, 694), (694, 694), (1056, 1056)] {
+            mixed = try mixed.adding(viewport(offset))
+            check(mixed.image.height == height + growth, "来回滚动只加未截过的部分，位置 \(offset)")
+        }
+        check(matchesPage(mixed), "中间起截后向两端扩展，正文顺序与原始页面一致")
+        let jump = try mixed.adding(viewport(0))
+        check(jump.image === mixed.image, "跨过已截的多屏内容回到顶部不重复接图")
+        let extended = try jump.adding(viewport(1190))
+        check(extended.image.height == height + 1190, "从顶部跳到底部附近仍能接上新内容")
+    } catch {
+        check(false, "向上滚动时能从底部开始拼接，实际 \(error)")
+    }
 
     guard let screen = NSScreen.main, let display = ShotDisplay(screen) else { return }
     let area = CGRect(x: 120, y: 90, width: 360, height: 357)
     let session = ShotScrollSession(screen: display, area: area, image: viewport(0))
     defer { session.end() }
+    var ready = false
+    session.follow(area) { throw ShotError.capture } ready: { ready = true }
+    check(waitFor { ready }, "连续取帧不可用时切回单帧采集")
     var controls: Panel?, stitched: CGImage?
     let frames = [viewport(1150), viewport(331), viewport(694)]
     var count = 0
@@ -659,12 +727,13 @@ private func testScrollLayout(_ page: CGImage) {
     check(completed && stitched?.height == height + 694 && count == frames.count,
           "连续滚动时取中间帧，点完成时等最后一次拼接，实际 \(count) 帧，\(stitched?.height ?? 0) px")
     let cancelled = ShotScrollSession(screen: display, area: area, image: viewport(0))
-    var captured = false
+    var captured = false, reopened = false
+    cancelled.follow(area) { throw ShotError.capture } ready: { reopened = true }
     cancelled.nextImage = { captured = true; return frames[1] }
     cancelled.scrolled(at: 0)
     cancelled.end()
     pump(0.25)
-    check(!captured, "长截图取消后不再取帧")
+    check(!captured && !reopened, "准备中取消长截图不再取帧或打开工具栏")
 }
 
 private func testImageMenu(_ prefs: Preferences, _ picture: CGImage) throws {
