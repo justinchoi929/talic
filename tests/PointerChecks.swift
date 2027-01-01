@@ -61,10 +61,39 @@ func testPointerUse() throws {
         pump(0.05)
     }
 
+    // 只检查行自己画的底色，排除文字、图标和窗口材质。
+    func shadedRows() -> [Int] {
+        (0..<table.numberOfRows).filter { index in
+            guard let row = table.rowView(atRow: index, makeIfNecessary: false),
+                  let bitmap = row.bitmapImageRepForCachingDisplay(in: row.bounds) else { return false }
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            NSGraphicsContext.current?.cgContext.clear(row.bounds)
+            row.drawBackground(in: row.bounds)
+            return (bitmap.colorAt(x: bitmap.pixelsWide/2, y: bitmap.pixelsHigh/2)?.alphaComponent ?? 0) > 0
+        }
+    }
+
     let count = board.changeCount
+    table.mouseMoved(with: mouse(.mouseMoved, row: 1))
+    check(shadedRows() == [1], "单栏也显示指针所在行的底色")
+    // 滚动重建行时，旧行可能收不到 mouseExited。
+    table.rowView(atRow: 1, makeIfNecessary: false)?.updateTrackingAreas()
     table.mouseMoved(with: mouse(.mouseMoved, row: 2))
     pump(0.15)
+    check(shadedRows() == [2], "越过旧行不会留下多处悬停底色")
     check(list.selectedIndex == 0 && board.changeCount == count, "单栏移动指针不会改变键盘选择")
+    table.mouseMoved(with: mouse(.mouseMoved, row: 3))
+    check(shadedRows().isEmpty, "移到空白处清除悬停")
+    table.mouseMoved(with: mouse(.mouseMoved, row: 2))
+    let origin = scroll.contentView.bounds.origin
+    scroll.contentView.setBoundsOrigin(NSPoint(x: 0, y: origin.y + 6))
+    check(shadedRows().isEmpty, "视口滚动后清除旧行底色")
+    scroll.contentView.setBoundsOrigin(origin)
+    table.mouseMoved(with: mouse(.mouseMoved, row: 2))
+    list.select(0)
+    check(shadedRows().isEmpty, "键盘操作清除悬停")
     guard let menu = table.menu(for: mouse(.rightMouseDown, row: 1)),
           let remove = menu.items.firstIndex(where: { $0.title == tr("action.delete") }) else {
         check(false, "存在右键菜单和删除入口")

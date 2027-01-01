@@ -35,15 +35,18 @@ private final class ListTable: NSTableView {
     var context: (() -> NSMenu?)?
     var activate: ((Int, Bool) -> Void)?
     var previewOnHover = false {
+        didSet { if previewOnHover != oldValue { cancelPointer() } }
+    }
+    private var hoverTask: DispatchWorkItem?
+    // 滚动或复用时，旧行不一定能收到 mouseExited。整张表只保留一个悬停位置。
+    private(set) var hoverRow = -1 {
         didSet {
-            guard previewOnHover != oldValue else { return }
-            cancelPointer()
-            updateTrackingAreas()
+            guard hoverRow != oldValue else { return }
+            for index in [oldValue, hoverRow] where index >= 0 {
+                rowView(atRow: index, makeIfNecessary: false)?.needsDisplay = true
+            }
         }
     }
-    private var hoverArea: NSTrackingArea?
-    private var hoverTask: DispatchWorkItem?
-    private var hoverRow = -1
     private var press: (index: Int, point: NSPoint, command: Bool)?
     override var acceptsFirstResponder: Bool { false }
 
@@ -94,24 +97,15 @@ private final class ListTable: NSTableView {
         return context?()
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea); self.hoverArea = nil }
-        guard previewOnHover else { return }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .inVisibleRect,
-                                  .activeInKeyWindow], owner: self)
-        addTrackingArea(area)
-        hoverArea = area
-    }
-
     // 仅在双栏、且指针确实移动后切换预览，打开面板不会抢走键盘选择。
     override func mouseMoved(with event: NSEvent) {
-        guard previewOnHover, press == nil else { return }
-        let index = row(at: convert(event.locationInWindow, from: nil))
+        guard press == nil else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let index = visibleRect.contains(point) ? row(at: point) : -1
         guard index != hoverRow else { return }
         cancelPointer()
-        guard index >= 0, index != selectedRow else { return }
         hoverRow = index
+        guard previewOnHover, index >= 0, index != selectedRow else { return }
         let task = DispatchWorkItem { [weak self] in
             guard let self, self.hoverRow == index, index < self.numberOfRows else { return }
             self.selectRowIndexes([index], byExtendingSelection: false)
@@ -128,15 +122,16 @@ private final class ListRow: NSTableRowView {
     // 浮窗不激活应用。关闭设置或确认框后，首次单击也要交给记录处理。
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private var hovering = false { didSet { needsDisplay = true } }
-    private var tracking: NSTrackingArea?
     override var isEmphasized: Bool { get { true } set {} }
 
     private var cell: ClipCell? { view(atColumn: 0) as? ClipCell }
 
     override func drawBackground(in dirtyRect: NSRect) {
         if cell?.order != nil { drawHighlight() }
-        else if hovering && !isSelected { fill(bounds.insetBy(dx: 11, dy: 1), Ink.hover, radius: 14) }
+        else if !isSelected, let table = superview as? ListTable,
+                table.hoverRow >= 0, table.row(for: self) == table.hoverRow {
+            fill(bounds.insetBy(dx: 11, dy: 1), Ink.hover, radius: 14)
+        }
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
@@ -153,18 +148,6 @@ private final class ListRow: NSTableRowView {
     override var isSelected: Bool {
         didSet { subviews.forEach { $0.needsDisplay = true } }
     }
-
-    override func updateTrackingAreas() {
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-        tracking = area
-        addTrackingArea(area)
-        super.updateTrackingAreas()
-    }
-
-    override func mouseEntered(with event: NSEvent) { hovering = true }
-    override func mouseExited(with event: NSEvent) { hovering = false }
-    override func prepareForReuse() { super.prepareForReuse(); hovering = false }
 }
 
 private final class ClipCell: NSTableCellView {
@@ -309,6 +292,8 @@ final class HistoryList: TopView, NSTableViewDataSource, NSTableViewDelegate {
             self.onActivate?(clip, command)
         }
         table.context = { [weak self] in self?.onMenu?() }
+        table.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited,
+                              .inVisibleRect, .activeInKeyWindow], owner: table))
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -316,6 +301,9 @@ final class HistoryList: TopView, NSTableViewDataSource, NSTableViewDelegate {
         scroll.autohidesScrollers = true
         scroll.automaticallyAdjustsContentInsets = false
         scroll.horizontalScrollElasticity = .none
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(viewportChanged(_:)),
+                                               name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         addSubview(scroll)
     }
 
@@ -336,6 +324,8 @@ final class HistoryList: TopView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func cancelPointer() { table.cancelPointer() }
+
+    @objc private func viewportChanged(_ notification: Notification) { table.cancelPointer() }
 
     func markBatch(_ ids: [ClipID]) {
         table.cancelPointer()
