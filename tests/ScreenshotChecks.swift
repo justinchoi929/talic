@@ -162,6 +162,7 @@ func testScreenshots() throws {
     try testShotZoom()
     try testShotCanvas(picture)
     try testShotInteractions()
+    try testTextBoxControls()
     try testShotController(prefs,picture)
     try testPanelCapture(picture)
     try testImageMenu(prefs,picture)
@@ -350,8 +351,7 @@ private func testShotCanvas(_ picture: CGImage) throws {
     _ = canvas.key(shotKey(6,"z",[.command,.shift]))
     check(canvas.marks.count==1, "重做标注")
     canvas.toolbar.tools[.text]?.tap?()
-    canvas.mouseDown(with:shotEvent(canvas,.leftMouseDown,420,185))
-    canvas.mouseUp(with:shotEvent(canvas,.leftMouseUp,420,185))
+    dragShot(canvas,420,185,590,245)
     check(!canvas.key(shotKey(46,"m")) && canvas.toolbar.tool == .text && canvas.field != nil,
           "标注文字时字母只用于输入")
     canvas.field?.string="评审"

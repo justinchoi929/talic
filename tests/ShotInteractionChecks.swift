@@ -191,6 +191,14 @@ func testShotInteractions() throws {
         check(preview.bounds.contains(bar.frame) && controls.allSatisfy { bar.bounds.contains($0.frame) } &&
               controls.allSatisfy { button in !controls.contains { $0 !== button && $0.frame.intersects(button.frame) } },
               "窄屏与宽屏全部标注按钮互不遮挡 \(width)")
+        bar.useSample(RGB("#315CAF")!)
+        bar.fontSize.show(144)
+        bar.layoutSubtreeIfNeeded()
+        let options = bar.fontSize.superview?.subviews.filter { !$0.isHidden } ?? []
+        check(options.count == 10 && options.allSatisfy { item in
+            bar.bounds.contains(item.convert(item.bounds, to: bar)) &&
+                !options.contains { $0 !== item && item.frame.intersects($0.frame) }
+        }, "取色后九个色块和三位数字号控件互不遮挡 \(width)")
     }
 }
 

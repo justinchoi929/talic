@@ -48,7 +48,9 @@ Press ⌘' (Command + apostrophe) to include the clipboard panel, open menus or 
 
 Click the highlighted window or drag to select an area. Space moves the toolbar. Before you select anything, press C to copy the color under the pointer as HEX or ⇧C for RGB.
 
-Choose **T** on the toolbar or press X to add text. Click to type or drag a box to set the line width. ⇧Return inserts a line break and Return finishes editing. Use the eyedropper (I) to pick a color for the next annotation. With the eyedropper active, C and ⇧C copy the color without closing the screenshot.
+Choose **T** on the toolbar or press X. Drag a box and start typing. Drag a handle to resize the box or its border to move it. Pick a font size from the toolbar or press ⌘− or ⌘+ while typing. ⇧Return adds a line and Return finishes editing. With **T** selected, click existing text to edit it again.
+
+Use the eyedropper (I) to pick a color for the next annotation. With the eyedropper active, C and ⇧C copy the color without closing the screenshot.
 
 After a scrolling capture, scroll or drag to read the image. Pinch or press ⌘+ and ⌘− to zoom. ⌘0 switches between the whole image and your previous view. ⌘1 restores actual size. Zooming leaves the selection and export size unchanged.
 
@@ -121,7 +123,8 @@ macOS 会用应用的[代码签名身份](https://developer.apple.com/documentat
 - [ShotCanvas.swift](../src/screenshots/ShotCanvas.swift) 处理框选和标注，[ShotImage.swift](../src/screenshots/ShotImage.swift) 按原图像素导出。[ShotExtras.swift](../src/screenshots/ShotExtras.swift) 包含贴图和系统翻译。
 - 按 ⌘'（Command 加单引号）截图，打开的剪贴板面板、菜单和划词译文会留在画面里。点相机则先收起面板，方便截取后面的内容。在「设置 → 截图」可改键，录入时按 Delete 停用。
 - 单击选中指针下的窗口，拖动框选区域。空格移动工具栏。选取前按 C 复制指针下的 HEX 色值，按 ⇧C 复制 RGB。
-- 点击工具栏的 **T** 或按 X，单击输入文字，也可以拖出文本框。⇧回车换行，回车确认。点击滴管或按 I 取色，单击将颜色用于后续标注。取色时按 C 或 ⇧C 只复制色值，保留当前截图。
+- 选中工具栏的 **T** 或按 X，拖出文本框，松手就能打字。拖控制点调整大小，拖边框移动位置。点工具栏里的数字选字号，输入时也可以按 ⌘− 或 ⌘+。⇧回车换行，回车确认。选中 **T** 时，点已有文字可以继续编辑。
+- 点击滴管或按 I 取色，单击将颜色用于后续标注。取色时按 C 或 ⇧C 只复制色值，保留当前截图。
 - 长截图完成后，滚动或拖动图片查看。双指捏合或按 ⌘+、⌘− 缩放。按 ⌘0 查看全图，再按一次回到刚才的位置。⌘1 恢复原始大小。缩放不改变选区和导出尺寸。
 - 双击选区或按回车复制。将指针移到标注工具上可查看快捷键。按 M 启用马赛克，再按一次可移动选区。T 识别文字，G 翻译，P 贴图，⌘S 保存 PNG。右键处理历史图片无需屏幕录制权限。在 macOS 15 及以上系统，G 直接在选区内显示译文，空格切换原图与译图。回车、保存和贴图都使用当前所见的图片，双页图标可单独复制译文。
 - [ImageText.swift](../src/translation/ImageText.swift) 识别文字位置并按段落分组。[TranslationEngine.swift](../src/translation/TranslationEngine.swift) 使用 Apple 的 [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) 在设备上翻译，初次使用某种语言可能需要下载语言包。[ImageTypesetter.swift](../src/translation/ImageTypesetter.swift) 按原位置回填。文字历史记录的右键翻译和 macOS 13、14 上的翻译使用系统浮窗。

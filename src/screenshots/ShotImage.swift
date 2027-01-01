@@ -33,8 +33,8 @@ struct ShotImage {
         return CGRect(x: x, y: y, width: right - x, height: bottom - y)
     }
 
-    func draw(_ marks: [ShotMark], draft: ShotMark? = nil, dirty: CGRect? = nil) {
-        for mark in marks where mark.tool != .cover {
+    func draw(_ marks: [ShotMark], draft: ShotMark? = nil, dirty: CGRect? = nil, editing: Int? = nil) {
+        for (index, mark) in marks.enumerated() where mark.tool != .cover && index != editing {
             if let dirty, mark.tool == .mosaic && !dirty.intersects(mark.rect) { continue }
             mark.draw(on: self)
         }
@@ -117,11 +117,13 @@ enum ShotTool: String, CaseIterable {
     var freehand: Bool { self == .pen || self == .highlight }
 }
 
-struct ShotMark {
+struct ShotMark: Equatable {
     static let textInset = CGSize(width: 4, height: 2)
+    static let defaultFontSize = 22
     let tool: ShotTool
-    let ink: Int
+    var ink: Int
     let width: CGFloat
+    var fontSize = defaultFontSize
     var points: [CGPoint]
     var text = ""
 
@@ -135,7 +137,7 @@ struct ShotMark {
     var start: CGPoint { points[0] }
     var end: CGPoint { points[points.count - 1] }
     var rect: CGRect { CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y).standardized }
-    var font: NSFont { uiFont(13 + 2.5 * width, .semibold) }
+    var font: NSFont { uiFont(CGFloat(fontSize), .semibold) }
 
     var isVisible: Bool {
         switch tool {
@@ -247,12 +249,44 @@ enum ShotHandle: CaseIterable {
                 y: minY ? rect.minY : (maxY ? rect.maxY : rect.midY))
     }
 
-    func resizing(_ original: CGRect, to point: CGPoint, within bounds: CGRect) -> CGRect {
+    static func hit(_ point: CGPoint, in rect: CGRect) -> ShotHandle? {
+        let radius = min(6, min(rect.width, rect.height) / 3)
+        return allCases.first {
+            let anchor = $0.point(in: rect)
+            return abs(point.x-anchor.x) <= radius && abs(point.y-anchor.y) <= radius
+        }
+    }
+
+    static func draw(in rect: CGRect) {
+        for edge in allCases {
+            let p = edge.point(in: rect)
+            let dot = CGRect(x: p.x-3.5, y: p.y-3.5, width: 7, height: 7)
+            fill(dot, .white, radius: 2.5)
+            outline(dot, NSColor(hex: 0x2370EC), radius: 2.5, width: 1)
+        }
+    }
+
+    var cursor: NSCursor {
+        switch self {
+        case .top, .bottom: return .resizeUpDown
+        case .left, .right: return .resizeLeftRight
+        default:
+            #if compiler(>=6.0)
+            if #available(macOS 15.0, *) {
+                return .frameResize(position: minX == minY ? .topLeft : .topRight, directions: .all)
+            }
+            #endif
+            return .crosshair
+        }
+    }
+
+    func resizing(_ original: CGRect, to point: CGPoint, within bounds: CGRect,
+                  minimum: CGSize = CGSize(width: 3, height: 3)) -> CGRect {
         let p = bounds.clamp(point)
-        let loX = minX ? min(p.x, original.maxX - 3) : original.minX
-        let loY = minY ? min(p.y, original.maxY - 3) : original.minY
-        let hiX = maxX ? max(p.x, original.minX + 3) : original.maxX
-        let hiY = maxY ? max(p.y, original.minY + 3) : original.maxY
+        let loX = minX ? min(p.x, original.maxX - minimum.width) : original.minX
+        let loY = minY ? min(p.y, original.maxY - minimum.height) : original.minY
+        let hiX = maxX ? max(p.x, original.minX + minimum.width) : original.maxX
+        let hiY = maxY ? max(p.y, original.minY + minimum.height) : original.maxY
         return CGRect(x: loX, y: loY, width: hiX-loX, height: hiY-loY).intersection(bounds)
     }
 }

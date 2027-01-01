@@ -246,6 +246,9 @@
 "shot.pen" = "Pen";
 "shot.highlight" = "Highlighter";
 "shot.text" = "Text Box";
+"shot.fontSize" = "Font Size";
+"shot.smallerText" = "Decrease Font Size";
+"shot.largerText" = "Increase Font Size";
 "shot.number" = "Number";
 "shot.mosaic" = "Pixelate";
 "shot.cover" = "Redact";

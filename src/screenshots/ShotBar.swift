@@ -138,7 +138,8 @@ private final class InkButton: ShotButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let center = NSPoint(x: bounds.midX, y: bounds.midY)
-        let side = ink != nil ? CGFloat(15) : thickness + 2
+        let diameter = min(bounds.width, bounds.height) - 4
+        let side = ink != nil ? min(15, diameter - 5) : thickness + 2
         let dot = NSBezierPath(ovalIn: CGRect(x: center.x-side/2, y: center.y-side/2, width: side, height: side))
         (ink ?? Ink.text).setFill()
         dot.fill()
@@ -146,7 +147,8 @@ private final class InkButton: ShotButton {
         dot.lineWidth = 0.8
         dot.stroke()
         if selected || hovering {
-            let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2))
+            let ring = NSBezierPath(ovalIn: CGRect(x: center.x - diameter/2, y: center.y - diameter/2,
+                                                   width: diameter, height: diameter))
             (selected ? Ink.accent : Ink.second.withAlphaComponent(0.5)).setStroke()
             ring.lineWidth = selected ? 1.5 : 1
             ring.stroke()
@@ -167,9 +169,77 @@ final class ShotPickerButton: ShotButton {
     }
 }
 
+final class ShotFontSize: TopView {
+    let smaller = ShotButton(glyph: "minus", hint: tr("shot.smallerText"))
+    let number = ShotButton(glyph: "chevron.down", hint: tr("shot.fontSize"))
+    let larger = ShotButton(glyph: "plus", hint: tr("shot.largerText"))
+    private let range = 8...144
+    private(set) var value = ShotMark.defaultFontSize
+    var changed: (() -> Void)?
+
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: 96, height: 24))
+        smaller.frame = CGRect(x: 0, y: 0, width: 24, height: 24)
+        number.frame = CGRect(x: 24, y: 0, width: 48, height: 24)
+        larger.frame = CGRect(x: 72, y: 0, width: 24, height: 24)
+        for button in [smaller, number, larger] {
+            button.symbolSize = 11
+            button.controlSize = .small
+            button.radius = 6
+        }
+        number.pointSize = 12.5
+        number.symbolSize = 8
+        number.imagePosition = .imageTrailing
+        add(smaller, number, larger)
+        smaller.tap = { [weak self] in self?.step(-1) }
+        larger.tap = { [weak self] in self?.step(1) }
+        number.tap = { [weak self] in
+            guard let self else { return }
+            self.menuOfSizes().present(at: self.number)
+        }
+        show(value)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        fill(bounds, Ink.hover, radius: 7)
+    }
+
+    func show(_ size: Int) {
+        value = size
+        number.title = String(size)
+        number.setAccessibilityValue("\(size) pt")
+        smaller.isEnabled = size > range.lowerBound
+        larger.isEnabled = size < range.upperBound
+    }
+
+    func step(_ increment: Int) {
+        let size = value + increment
+        guard range.contains(size) else { return }
+        show(size)
+        changed?()
+    }
+
+    func menuOfSizes() -> NSMenu {
+        let menu = NSMenu()
+        let sizes = [8, 10, 12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 40, 48, 56, 64, 72, 96, 120, 144]
+        for size in Set(sizes + [value]).sorted() {
+            menu.command("\(size) pt", checked: size == value) { [weak self] in
+                self?.show(size)
+                self?.changed?()
+            }
+        }
+        return menu
+    }
+}
+
 final class ShotTools: ShotBar {
     var action: ((ShotAction) -> Void)?
     var toolChanged: (() -> Void)?
+    var textStyleChanged: (() -> Void)?
+    let fontSize = ShotFontSize()
     var tool: ShotTool? { didSet { pickingColor = false; refresh() } }
     let picker = ShotPickerButton(glyph: "eyedropper", hint: tr("shot.eyedropper") + " (I)")
     private(set) var pickingColor = false
@@ -227,15 +297,15 @@ final class ShotTools: ShotBar {
             addSubview(button)
         }
         addSubview(options)
-        for (i, (value, name)) in colors.enumerated() {
+        options.addSubview(fontSize)
+        fontSize.changed = { [weak self] in self?.textStyleChanged?() }
+        for (value, name) in colors {
             let dot = InkButton(hint: tr("shot.color." + name))
             dot.ink = NSColor(hex: value)
-            dot.frame = CGRect(x: CGFloat(i)*24, y: 0, width: 24, height: 25)
             dot.tap = { [weak self] in self?.setColor(value) }
             dots.append(dot)
             options.addSubview(dot)
         }
-        custom.frame = CGRect(x: 192, y: 0, width: 24, height: 25)
         custom.tap = { [weak self] in
             if let self, let value = self.sampled { self.setColor(value) }
         }
@@ -243,7 +313,6 @@ final class ShotTools: ShotBar {
         for (i, (weight, name)) in widths.enumerated() {
             let dot = InkButton(hint: tr("shot.weight." + name))
             dot.thickness = weight
-            dot.frame = CGRect(x: 220 + CGFloat(i)*26, y: 0, width: 25, height: 25)
             dot.tap = { [weak self] in self?.selectedWeight = i; self?.refresh() }
             weights.append(dot)
             options.addSubview(dot)
@@ -258,21 +327,30 @@ final class ShotTools: ShotBar {
     }
 
     func useSample(_ rgb: RGB) {
-        let value = rgb.r << 16 | rgb.g << 8 | rgb.b
+        setColor(rgb.r << 16 | rgb.g << 8 | rgb.b)
+    }
+
+    func showTextStyle(_ mark: ShotMark) {
+        fontSize.show(mark.fontSize)
+        selectColor(mark.ink)
+    }
+
+    private func selectColor(_ value: Int) {
         if !colors.contains(where: { $0.0 == value }) {
             sampled = value
             custom.ink = NSColor(hex: value)
-            custom.hint = rgb.hex
+            custom.hint = String(format: "#%06X", value)
         }
-        setColor(value)
-    }
-
-    private func setColor(_ value: Int) {
         color = value
         picker.swatch = NSColor(hex: value)
         pickingColor = false
         refresh()
-        toolChanged?()
+    }
+
+    private func setColor(_ value: Int) {
+        selectColor(value)
+        if tool == .text { textStyleChanged?() }
+        else { toolChanged?() }
     }
 
     private func refresh() {
@@ -288,7 +366,11 @@ final class ShotTools: ShotBar {
         for (i, item) in dots.enumerated() { item.selected = colors[i].0 == color }
         custom.isHidden = sampled == nil
         custom.selected = sampled == color
-        for (i, item) in weights.enumerated() { item.selected = i == selectedWeight }
+        fontSize.isHidden = tool != .text
+        for (i, item) in weights.enumerated() {
+            item.isHidden = tool == .text
+            item.selected = i == selectedWeight
+        }
         options.isHidden = !hasOptions
         needsLayout = true
     }
@@ -328,6 +410,18 @@ final class ShotTools: ShotBar {
             actions[command]?.frame = CGRect(x: x, y: y, width: step-1, height: 32)
             x += step
         }
-        options.frame = CGRect(x: round((bounds.width-298)/2), y: rowHeight-1, width: 298, height: 25)
+        let swatches = sampled == nil ? dots : dots + [custom]
+        let controlWidth: CGFloat = tool == .text ? fontSize.frame.width : 78
+        let dotSpacing = min(24, floor((bounds.width-24-controlWidth) / CGFloat(swatches.count)))
+        let controlX = CGFloat(swatches.count) * dotSpacing + 10
+        let width = controlX + controlWidth
+        options.frame = CGRect(x: round((bounds.width-width)/2), y: rowHeight-1, width: width, height: 25)
+        for (index, dot) in swatches.enumerated() {
+            dot.frame = CGRect(x: CGFloat(index)*dotSpacing, y: 0, width: dotSpacing, height: 25)
+        }
+        fontSize.setFrameOrigin(CGPoint(x: controlX, y: 0))
+        for (index, dot) in weights.enumerated() {
+            dot.frame = CGRect(x: controlX + CGFloat(index)*26, y: 0, width: 25, height: 25)
+        }
     }
 }

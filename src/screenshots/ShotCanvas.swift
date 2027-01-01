@@ -31,7 +31,19 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
     private(set) var mode: ShotMode = .capture
     private(set) var area: CGRect?
     private(set) var marks = [ShotMark]()
-    private var undone = [ShotMark]()
+    private struct Edit {
+        let index: Int
+        let before: ShotMark?
+        let after: ShotMark?
+
+        func apply(to marks: inout [ShotMark], undo: Bool = false) {
+            if (undo ? after : before) != nil { marks.remove(at: index) }
+            if let mark = undo ? before : after { marks.insert(mark, at: index) }
+        }
+    }
+    private var edits = [Edit]()
+    private var undone = [Edit]()
+    private var editingIndex: Int?
     private var draft: ShotMark?
     private(set) var field: ShotTextBox?
     private(set) var translation: ImageTranslationView?
@@ -41,6 +53,7 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
     private var drag: Drag?
     private enum Drag {
         case press(CGPoint), create(CGPoint), move(CGRect, CGPoint), resize(CGRect, ShotHandle), draw
+        case text(ShotTextBox.Grip, CGRect, CGPoint)
     }
 
     var chooseMode: ((ShotMode) -> Void)?
@@ -93,6 +106,15 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
             self.redraw()
             if let cursor = self.cursor { self.updatePointer(at: cursor) }
         }
+        toolbar.textStyleChanged = { [weak self] in
+            guard let self else { return }
+            self.loupe.isHidden = true
+            guard let field = self.field, var mark = self.draft else { return }
+            mark.fontSize = self.toolbar.fontSize.value
+            mark.ink = self.toolbar.color
+            self.draft = mark
+            field.applyStyle(mark)
+        }
         setAccessibilityLabel(tr("shot.start"))
         modes.select(mode)
         redraw()
@@ -100,7 +122,8 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
-    override var acceptsFirstResponder: Bool { true }
+    // AppKit 会在 mouseDown 之前转移焦点。拖文字框时由编辑器继续接收输入。
+    override var acceptsFirstResponder: Bool { field == nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func showHint(for button: ShotButton) {
@@ -190,7 +213,7 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
     private func redraw() {
         hint.hide()
         loupe.isHidden = true
-        toolbar.canUndo(!marks.isEmpty, redo: !undone.isEmpty)
+        toolbar.canUndo(!edits.isEmpty, redo: !undone.isEmpty)
         needsLayout = true
         needsDisplay = true
     }
@@ -208,6 +231,12 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
             recording.place(near: area, in: safeFrame, above: preferTop)
         } else if let area {
             toolbar.place(near: area, inside: safeFrame, above: preferTop)
+            if zoom == nil, let box = field?.frame.insetBy(dx: -6, dy: -6), toolbar.frame.intersects(box) {
+                let original = toolbar.frame
+                toolbar.place(near: area, inside: safeFrame, above: !preferTop)
+                if toolbar.frame.intersects(box) { toolbar.frame = original }
+                else { preferTop.toggle() }
+            }
             if translation == nil { zoom?.place(beside: toolbar, inside: safeFrame, above: preferTop) }
         }
     }
@@ -219,31 +248,23 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
 
     private func handle(at point: CGPoint) -> ShotHandle? {
         guard let area, mode != .record || scope == .area else { return nil }
-        let rect = zoom?.project(area) ?? area
-        let radius = min(6, min(rect.width, rect.height) / 3)
-        return ShotHandle.allCases.first {
-            let anchor = $0.point(in: rect)
-            return abs(point.x-anchor.x) <= radius && abs(point.y-anchor.y) <= radius
-        }
+        return ShotHandle.hit(point, in: zoom?.project(area) ?? area)
     }
 
     private func moveCursor(_ point: CGPoint) {
         let onControls = (!toolbar.isHidden && toolbar.frame.contains(point)) ||
-                         (!modes.isHidden && modes.frame.contains(point)) || field?.frame.contains(point) == true
+                         (!modes.isHidden && modes.frame.contains(point))
         if onControls || busy || zoom?.frame.contains(point) == true || zoom?.hitsThumb(point) == true ||
             recording?.frame.contains(point) == true ||
             (mode == .record && scope != .area) { NSCursor.arrow.set(); return }
         if let zoom, !zoom.viewport.insetBy(dx: -6, dy: -6).contains(point) { NSCursor.arrow.set(); return }
         if toolbar.pickingColor { NSCursor.crosshair.set(); return }
+        if let grip = field?.grip(at: point) { grip.cursor.set(); return }
+        if field?.frame.contains(point) == true { NSCursor.iBeam.set(); return }
         if let handle = handle(at: point) {
-            switch handle {
-            case .top, .bottom: NSCursor.resizeUpDown.set()
-            case .left, .right: NSCursor.resizeLeftRight.set()
-            default: NSCursor.crosshair.set()
-            }
+            handle.cursor.set()
         } else if let area, area.contains(zoom?.point(inImage: point) ?? point) {
-            if toolbar.tool == .text { NSCursor.iBeam.set() }
-            else if toolbar.tool != nil { NSCursor.crosshair.set() }
+            if toolbar.tool != nil { NSCursor.crosshair.set() }
             else { NSCursor.openHand.set() }
         } else { NSCursor.crosshair.set() }
     }
@@ -344,6 +365,12 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
         guard !busy, translation == nil else { return }
         window?.makeKey()
         onFocus?()
+        if let field, let grip = field.grip(at: location) {
+            drag = .text(grip, field.frame, location)
+            needsLayout = true
+            if case .move = grip { NSCursor.closedHand.set() }
+            return
+        }
         commitText()
         window?.makeFirstResponder(self)
         if zoom?.hitsThumb(location) == true { beginPan(at: location); return }
@@ -372,7 +399,8 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
             drag = .resize(area, edge)
         } else if let area, area.contains(point) {
             if let tool = toolbar.tool {
-                let mark = ShotMark(tool, from: point, color: toolbar.color, width: toolbar.weight)
+                var mark = ShotMark(tool, from: point, color: toolbar.color, width: toolbar.weight)
+                if tool == .text { mark.fontSize = toolbar.fontSize.value }
                 draft = mark
                 if tool == .number {
                     draft?.text = String(marks.filter { $0.tool == .number }.count + 1)
@@ -407,6 +435,9 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
         guard let drag, !busy else { return }
         let p = image.frame.clamp(zoom.map { $0.point(inImage: $0.viewport.clamp(location)) } ?? location)
         switch drag {
+        case let .text(grip, original, start):
+            field?.adjust(grip, from: original, by: CGPoint(x: location.x-start.x, y: location.y-start.y))
+            return
         case .press(let start), .create(let start):
             var width = p.x - start.x, height = p.y - start.y
             // 越过阈值就只认拖选。即便随后又回到起点，也不选中整窗。
@@ -461,7 +492,7 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
             return
         }
         if case .draw = drag {
-            if let draft, draft.tool == .text, let area { beginText(draft, in: area) }
+            if let draft, draft.tool == .text, let area { finishTextDrag(draft, in: area) }
             else { commitMark() }
         }
         if let area, area.width < 3 || area.height < 3 { self.area = nil }
@@ -525,23 +556,43 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
     private func clearMarks() {
         discardText()
         marks.removeAll()
+        edits.removeAll()
         undone.removeAll()
     }
 
     private func commitMark() {
-        if let draft, draft.isVisible {
-            marks.append(draft)
+        let before = editingIndex.map { marks[$0] }
+        let after = draft.flatMap { $0.isVisible ? $0 : nil }
+        if before != after {
+            let edit = Edit(index: editingIndex ?? marks.count, before: before, after: after)
+            edit.apply(to: &marks)
+            edits.append(edit)
             undone.removeAll()
         }
+        editingIndex = nil
         draft = nil
         redraw()
     }
 
-    private func beginText(_ mark: ShotMark, in area: CGRect) {
+    // 松手后再区分拖框和点选，起笔在已有文字上也能直接拉出新框。
+    private func finishTextDrag(_ mark: ShotMark, in area: CGRect) {
+        var mark = mark
+        let box = zoom?.project(mark.rect) ?? mark.rect
+        if max(box.width, box.height) < 3 {
+            guard let index = marks.lastIndex(where: { $0.tool == .text && $0.rect.contains(mark.start) }) else {
+                draft = nil
+                return
+            }
+            mark = marks[index]
+            zoom?.reveal(mark.rect)
+            editingIndex = index
+            toolbar.showTextStyle(mark)
+            draft = mark
+        }
         let editor = ShotTextBox(mark: mark, area: area, zoom: zoom)
         editor.delegate = self
         field = editor
-        addSubview(editor)
+        addSubview(editor, positioned: .below, relativeTo: toolbar)
         window?.makeFirstResponder(editor)
     }
 
@@ -550,6 +601,7 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
         field?.removeFromSuperview()
         field = nil
         draft = nil
+        editingIndex = nil
         needsDisplay = true
     }
 
@@ -576,10 +628,16 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
         commitText()
         switch action {
         case .undo:
-            if let mark = marks.popLast() { undone.append(mark) }
+            if let edit = edits.popLast() {
+                edit.apply(to: &marks, undo: true)
+                undone.append(edit)
+            }
             redraw()
         case .redo:
-            if let mark = undone.popLast() { marks.append(mark) }
+            if let edit = undone.popLast() {
+                edit.apply(to: &marks)
+                edits.append(edit)
+            }
             redraw()
         default:
             guard let rendered = image.render(area, marks: marks, detach: action == .pin) else {
@@ -597,6 +655,13 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         if let field {
             if field.hasMarkedText() { return false }
+            if flags == .command || flags == [.command, .shift] {
+                switch event.charactersIgnoringModifiers {
+                case "=", "+": toolbar.fontSize.step(1); return true
+                case "-", "_": toolbar.fontSize.step(-1); return true
+                default: break
+                }
+            }
             switch event.keyCode {
             case 53: discardText(); window?.makeFirstResponder(self); return true
             case 36, 76:
@@ -727,7 +792,7 @@ extension ShotCanvas {
                 context.scaleBy(x: zoom.factor, y: zoom.factor)
             }
             NSBezierPath(rect: visible).addClip()
-            image.draw(marks, draft: field == nil ? draft : nil, dirty: zoom == nil ? dirtyRect : nil)
+            image.draw(marks, draft: field == nil ? draft : nil, dirty: zoom == nil ? dirtyRect : nil, editing: editingIndex)
             NSGraphicsContext.restoreGraphicsState()
             if let draft, draft.tool == .text, field == nil {
                 let box = zoom?.project(draft.rect) ?? draft.rect
@@ -746,14 +811,15 @@ extension ShotCanvas {
             let edge = hover == nil ? selection.insetBy(dx: -1, dy: -1) : selection.insetBy(dx: 1, dy: 1)
             outline(edge, NSColor(hex: 0x287BFF), radius: 3, width: hover == nil ? 1.2 : 1.6)
             if area != nil, drag == nil, !busy, mode != .record || scope == .area {
-                for edge in ShotHandle.allCases {
-                    let p = edge.point(in: selection)
-                    let dot = CGRect(x: p.x-3.5, y: p.y-3.5, width: 7, height: 7)
-                    fill(dot, .white, radius: 2.5)
-                    outline(dot, NSColor(hex: 0x2370EC), radius: 2.5, width: 1)
-                }
+                ShotHandle.draw(in: selection)
             }
             NSGraphicsContext.restoreGraphicsState()
+            if let field {
+                fill(field.frame, NSColor.black.withAlphaComponent(0.07), radius: 4)
+                outline(field.frame, .white.withAlphaComponent(0.85), radius: 4, width: 2)
+                outline(field.frame, NSColor(hex: 0x287BFF), radius: 4, width: 1)
+                ShotHandle.draw(in: field.frame)
+            }
             if hover != nil || zoom != nil || visible.minY > 32 || visible.minX > 10 || visible.width < bounds.width-10 {
                 let pixels = image.pixels(visible)
                 let small = (mode == .scroll && (visible.width < 64 || visible.height < 72)) ||

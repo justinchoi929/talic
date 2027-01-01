@@ -246,6 +246,9 @@
 "shot.pen" = "画笔";
 "shot.highlight" = "荧光笔";
 "shot.text" = "文本框";
+"shot.fontSize" = "字号";
+"shot.smallerText" = "减小字号";
+"shot.largerText" = "增大字号";
 "shot.number" = "序号";
 "shot.mosaic" = "马赛克";
 "shot.cover" = "实色遮挡";

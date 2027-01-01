@@ -102,6 +102,21 @@ final class ShotZoom: ShotBar {
         move(to: CGPoint(x: origin.x + x, y: origin.y + y))
     }
 
+    // 重新编辑时移动视口，不把屏外的文字框裁成当前可见的部分。
+    func reveal(_ rect: CGRect) {
+        let safe = viewport.insetBy(dx: 6, dy: 6)
+        let fit = min(safe.width / rect.width, safe.height / rect.height)
+        let box = project(rect)
+        let tooSmall = box.width < 32 || box.height < 24
+        let scale = min(tooSmall ? max(1, factor) : factor, fit)
+        setFactor(scale, at: CGPoint(x: box.midX, y: box.midY))
+        let projected = project(rect)
+        let target = projected.moved(by: .zero, within: safe)
+        if target.origin != projected.origin {
+            scroll(x: target.minX - projected.minX, y: target.minY - projected.minY)
+        }
+    }
+
     func setFactor(_ value: CGFloat, at anchor: CGPoint? = nil) {
         let next = min(maximum, max(minimum, value))
         guard next != factor else { return }

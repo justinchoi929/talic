@@ -84,8 +84,10 @@ func testShotZoom() throws {
     canvas.toolbar.tools[.text]?.tap?()
     canvas.mouseDown(with: shotEvent(canvas, .leftMouseDown, focus.x, focus.y))
     canvas.mouseUp(with: shotEvent(canvas, .leftMouseUp, focus.x, focus.y))
-    check(canvas.field?.frame.contains(focus) == true && canvas.field?.frame.maxX ?? 0 <= window.maxX,
-          "文字输入框跟随放大后的落点")
+    check(canvas.field == nil, "放大后单击空白处也不新建文字框")
+    dragShot(canvas, focus.x, focus.y, focus.x+220, focus.y+96)
+    check(canvas.field?.frame == CGRect(origin: focus, size: CGSize(width: 220, height: 96)),
+          "放大后文字框跟随拖出的范围")
     canvas.field?.string = "Review"
     _ = canvas.key(shotKey(36))
     check(canvas.marks.last?.start == target, "文本标注回写到原图位置")
@@ -145,4 +147,29 @@ func testShotZoom() throws {
     canvas.smartMagnify(with: gesture)
     canvas.perform(.save)
     check(crop == canvas.area && output?.width == 1140 && output?.height == 4261, "选区缩放后保存仍只裁去手动调整的部分")
+
+    canvas.select(.display)
+    zoom.setFactor(1)
+    zoom.move(to: CGPoint(x: 0, y: -500))
+    canvas.toolbar.tools[.text]?.tap?()
+    dragShot(canvas, 290, 150, 600, 280)
+    canvas.field?.insertText("重新调整文本框", replacementRange: NSRange(location: 0, length: 0))
+    _ = canvas.key(shotKey(36))
+    guard let mark = canvas.marks.first else { check(false, "长图文字已确认"); return }
+    for scale: CGFloat in [1.25, 2, 4] {
+        zoom.setFactor(1)
+        zoom.move(to: CGPoint(x: 0, y: -500))
+        zoom.setFactor(scale, at: CGPoint(x: 300, y: 167))
+        let box = zoom.project(mark.rect)
+        let x = box.minX+9, y = box.minY+9
+        canvas.mouseDown(with: shotEvent(canvas, .leftMouseDown, x, y))
+        canvas.mouseUp(with: shotEvent(canvas, .leftMouseUp, x, y))
+        canvas.layoutSubtreeIfNeeded()
+        check(canvas.field?.string == mark.text && zoom.viewport.contains(zoom.project(mark.rect)),
+              "重开文字框时预览自动让整框可见 \(scale)")
+        _ = canvas.key(shotKey(36))
+        check(canvas.marks == [mark], "未修改时保持原图上的精确位置和尺寸 \(scale)")
+    }
+    canvas.perform(.undo)
+    check(canvas.marks.isEmpty, "只查看文本框不产生额外撤销步骤")
 }
