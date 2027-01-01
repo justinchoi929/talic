@@ -4,13 +4,12 @@ import VideoToolbox
 import Vision
 
 enum ShotMode: String, CaseIterable {
-    case area, window, display, scroll, record
+    case capture, display, scroll, record
 
     var title: String { tr("shot." + rawValue) }
     var icon: String {
         switch self {
-        case .area: return "viewfinder"
-        case .window: return "macwindow"
+        case .capture: return "viewfinder"
         case .display: return "display"
         case .scroll: return "arrow.up.and.down.square"
         case .record: return "video"
@@ -33,6 +32,7 @@ struct ShotDisplay {
     let frame: CGRect
     let scale: CGFloat
     let inset: CGFloat
+    private let profile: CGColorSpace
 
     init?(_ screen: NSScreen) {
         guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
@@ -40,6 +40,14 @@ struct ShotDisplay {
         frame = screen.frame
         scale = screen.backingScaleFactor
         inset = max(12, screen.safeAreaInsets.top + 6)
+        profile = CGDisplayCopyColorSpace(id)
+    }
+
+    // ScreenCaptureKit 默认输出屏幕色域，但部分系统只标为 DeviceRGB。
+    // 补上来源屏幕的描述文件，保留宽色域原图；只有取色时才换算成 sRGB。
+    func tagged(_ image: CGImage) -> CGImage {
+        guard image.colorSpace == CGColorSpaceCreateDeviceRGB() else { return image }
+        return image.copy(colorSpace: profile) ?? image
     }
 }
 
@@ -84,7 +92,7 @@ enum ShotSource {
 
     static func region(_ rect: CGRect, on screen: ShotDisplay, ignoring excluded: Set<String>) async throws -> CGImage {
         let filter = try await displayFilter(screen, ignoring: excluded)
-        return try await image(filter: filter, size: rect.size, scale: screen.scale, region: rect)
+        return try await screen.tagged(image(filter: filter, size: rect.size, scale: screen.scale, region: rect))
     }
 
     static func scenes(_ screens: [ShotDisplay], ignoring excluded: Set<String>,
@@ -120,14 +128,14 @@ enum ShotSource {
                 guard bounds.intersects(window.frame) else { return nil }
                 return ShotWindow(window: window, rect: window.frame.offsetBy(dx: -bounds.minX, dy: -bounds.minY))
             }
-            scenes.append(ShotScene(display: screen, image: result, windows: choices))
+            scenes.append(ShotScene(display: screen, image: screen.tagged(result), windows: choices))
         }
         return scenes
     }
 
-    static func window(_ window: SCWindow, scale: CGFloat) async throws -> CGImage {
+    static func window(_ window: SCWindow, on screen: ShotDisplay) async throws -> CGImage {
         let filter = SCContentFilter(desktopIndependentWindow: window)
-        return try await image(filter: filter, size: window.frame.size, scale: scale)
+        return try await screen.tagged(image(filter: filter, size: window.frame.size, scale: screen.scale))
     }
 
     static func configuration(size: CGSize, scale: CGFloat, region: CGRect?) throws -> SCStreamConfiguration {

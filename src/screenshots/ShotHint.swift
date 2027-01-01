@@ -1,5 +1,61 @@
 import AppKit
 
+// 不参与命中测试，指针靠近时让出下面的画面。
+final class ShotGuide: TopView {
+    private let heading = tr("shot.guide")
+    private let rows = [(["⌘", "A"], tr("shot.display")), (["C"], tr("shot.copyHex")),
+                        (["⇧", "C"], tr("shot.copyRGB")), (["V"], tr("shot.record")),
+                        ([tr("shortcut.space")], tr("shot.keyShift")), (["Esc"], tr("action.cancel"))]
+    private let labelFont = uiFont(12, .medium)
+    private let keyFont = uiFont(11.5, .semibold)
+
+    init() {
+        super.init(frame: .zero)
+        let width = max(textWidth(heading, uiFont(12.5, .semibold))+28,
+                        (rows.map { textWidth($0.1, labelFont) }.max() ?? 0)+88)
+        setFrameSize(CGSize(width: width, height: CGFloat(rows.count)*24+54))
+        wantsLayer = true
+        isHidden = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel(([heading] + rows.map { $0.0.joined() + " " + $0.1 }).joined(separator: "\n"))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func place(in safe: CGRect, avoiding bar: CGRect, pointer: CGPoint?, loupe: CGRect) {
+        var box = CGRect(origin: .init(x: safe.minX+6, y: safe.maxY-frame.height-4), size: frame.size)
+        if box.intersects(bar) { box.origin.y = safe.minY+4 }
+        if box != frame { frame = box }
+        let covered = pointer.map { box.insetBy(dx: -10, dy: -10).contains($0) } ?? false
+        isHidden = covered || box.intersects(loupe) || !safe.contains(box) || box.intersects(bar)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        fill(bounds, NSColor(hex: 0x121419).withAlphaComponent(0.86), radius: 13)
+        outline(bounds.insetBy(dx: 0.5, dy: 0.5), .white.withAlphaComponent(0.3), radius: 13, width: 0.75)
+        drawLine(heading, in: CGRect(x: 14, y: 3, width: bounds.width-28, height: 33),
+                 font: uiFont(12.5, .semibold), color: .white, align: .center)
+        fill(CGRect(x: 12, y: 38, width: bounds.width-24, height: 0.5), .white.withAlphaComponent(0.25))
+        for (index, row) in rows.enumerated() {
+            let top = 45 + CGFloat(index)*24
+            var right: CGFloat = 61
+            for key in row.0.reversed() {
+                let width = max(20, textWidth(key, keyFont)+9)
+                let box = CGRect(x: right-width, y: top+3, width: width, height: 18)
+                fill(box, .white.withAlphaComponent(0.1), radius: 4.5)
+                outline(box, .white.withAlphaComponent(0.45), radius: 4.5)
+                drawCenteredGlyphs(key, in: box, font: keyFont, color: .white, view: self)
+                right = box.minX-3
+            }
+            drawLine(row.1, in: CGRect(x: 73, y: top, width: bounds.width-84, height: 24),
+                     font: labelFont, color: .white, scale: window?.backingScaleFactor ?? 1)
+        }
+    }
+}
+
 // 截图窗口覆盖普通系统提示，把说明放在画布上，保留按钮的辅助功能名称。
 class ShotButton: ActionButton {
     var hint: String { didSet { setAccessibilityLabel(hint) } }

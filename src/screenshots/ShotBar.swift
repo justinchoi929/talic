@@ -106,12 +106,13 @@ final class ShotModes: ShotBar {
         add(divider, delay, close)
     }
 
-    func place(in safe: CGRect) {
+    func place(in safe: CGRect, atBottom: Bool) {
         let normal: CGFloat = Localization.isChinese ? 74 : 88
         let count = CGFloat(choices.count)
         let step = safe.width >= normal * count + 90 ? normal : min(46, floor((safe.width - 90) / count))
         let width = step * count
-        frame = CGRect(x: (safe.midX - (width+90)/2).rounded(), y: safe.minY+8, width: width+90, height: 44)
+        frame = CGRect(x: (safe.midX - (width+90)/2).rounded(), y: atBottom ? safe.maxY-52 : safe.minY+8,
+                       width: width+90, height: 44)
         for (i, button) in choices.enumerated() {
             button.title = step == normal ? ShotMode.allCases[i].title : ""
             button.frame = CGRect(x: 6 + CGFloat(i)*step, y: 6, width: step-2, height: 32)
@@ -153,10 +154,25 @@ private final class InkButton: ShotButton {
     }
 }
 
+final class ShotPickerButton: ShotButton {
+    var swatch: NSColor? { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let swatch else { return }
+        let dot = CGRect(x: bounds.maxX-11, y: bounds.maxY-11, width: 9, height: 9)
+        fill(dot, swatch, radius: 4.5)
+        outline(dot, dark ? .darkGray : .white, radius: 4.5, width: 1)
+        outline(dot.insetBy(dx: 0.75, dy: 0.75), .black.withAlphaComponent(0.14), radius: 4)
+    }
+}
+
 final class ShotTools: ShotBar {
     var action: ((ShotAction) -> Void)?
     var toolChanged: (() -> Void)?
-    var tool: ShotTool? { didSet { refresh() } }
+    var tool: ShotTool? { didSet { pickingColor = false; refresh() } }
+    let picker = ShotPickerButton(glyph: "eyedropper", hint: tr("shot.eyedropper") + " (I)")
+    private(set) var pickingColor = false
     private(set) var actions = [ShotAction: ShotButton]()
     private(set) var tools = [ShotTool: ShotButton]()
     private let colors = [(0xF04450, "red"), (0xFF8B2E, "orange"), (0xFFD23F, "yellow"), (0x19B873, "green"),
@@ -164,12 +180,13 @@ final class ShotTools: ShotBar {
     private let widths: [(CGFloat, String)] = [(2, "thin"), (3.5, "medium"), (6, "thick")]
     private var dots = [InkButton]()
     private var weights = [InkButton]()
-    private var selectedColor = 0
+    private let custom = InkButton(hint: "")
+    private var sampled: Int?
+    private(set) var color = 0xF04450
     private var selectedWeight = 1
     private let options = TopView()
     private let dividers = [NSBox(), NSBox(), NSBox()]
     private var wide = true
-    var color: Int { colors[selectedColor].0 }
     var weight: CGFloat { widths[selectedWeight].0 }
     private var hasOptions: Bool { tool != nil && tool != .cover }
     private var rowHeight: CGFloat { wide ? 44 : 79 }
@@ -178,10 +195,12 @@ final class ShotTools: ShotBar {
         super.init(frame: .zero)
         for divider in dividers { divider.boxType = .separator; addSubview(divider) }
         for item in ShotTool.allCases {
-            let button = ShotButton(glyph: item.icon, hint: "\(item.title) (\(item.shortcut))")
+            // textformat 在中文系统上会显示成「格式」。
+            let button = ShotButton(item == .text ? "T" : "", glyph: item.icon, hint: "\(item.title) (\(item.shortcut))")
+            button.pointSize = 17
             button.tap = { [weak self] in
                 guard let self else { return }
-                self.tool = self.tool == item ? nil : item
+                self.tool = !self.pickingColor && self.tool == item ? nil : item
                 self.toolChanged?()
             }
             button.radius = 9
@@ -189,6 +208,15 @@ final class ShotTools: ShotBar {
             tools[item] = button
             addSubview(button)
         }
+        picker.symbolSize = 15
+        picker.radius = 9
+        picker.tap = { [weak self] in
+            guard let self else { return }
+            self.pickingColor.toggle()
+            self.refresh()
+            self.toolChanged?()
+        }
+        addSubview(picker)
         for command in ShotAction.allCases {
             let button = ShotButton(glyph: command.icon, hint: command.title)
             button.tap = { [weak self] in self?.action?(command) }
@@ -202,11 +230,16 @@ final class ShotTools: ShotBar {
         for (i, (value, name)) in colors.enumerated() {
             let dot = InkButton(hint: tr("shot.color." + name))
             dot.ink = NSColor(hex: value)
-            dot.frame = CGRect(x: CGFloat(i)*26, y: 0, width: 25, height: 25)
-            dot.tap = { [weak self] in self?.selectedColor = i; self?.refresh() }
+            dot.frame = CGRect(x: CGFloat(i)*24, y: 0, width: 24, height: 25)
+            dot.tap = { [weak self] in self?.setColor(value) }
             dots.append(dot)
             options.addSubview(dot)
         }
+        custom.frame = CGRect(x: 192, y: 0, width: 24, height: 25)
+        custom.tap = { [weak self] in
+            if let self, let value = self.sampled { self.setColor(value) }
+        }
+        options.addSubview(custom)
         for (i, (weight, name)) in widths.enumerated() {
             let dot = InkButton(hint: tr("shot.weight." + name))
             dot.thickness = weight
@@ -224,13 +257,37 @@ final class ShotTools: ShotBar {
         actions[.redo]?.isEnabled = redo
     }
 
+    func useSample(_ rgb: RGB) {
+        let value = rgb.r << 16 | rgb.g << 8 | rgb.b
+        if !colors.contains(where: { $0.0 == value }) {
+            sampled = value
+            custom.ink = NSColor(hex: value)
+            custom.hint = rgb.hex
+        }
+        setColor(value)
+    }
+
+    private func setColor(_ value: Int) {
+        color = value
+        picker.swatch = NSColor(hex: value)
+        pickingColor = false
+        refresh()
+        toolChanged?()
+    }
+
     private func refresh() {
         for (value, button) in tools {
-            button.style = value == tool ? .selected : .plain
-            button.tint = value == tool ? Ink.accent : nil
-            button.setAccessibilitySelected(value == tool)
+            let active = !pickingColor && value == tool
+            button.style = active ? .selected : .plain
+            button.tint = active ? Ink.accent : nil
+            button.setAccessibilitySelected(active)
         }
-        for (i, item) in dots.enumerated() { item.selected = i == selectedColor }
+        picker.style = pickingColor ? .selected : .plain
+        picker.tint = pickingColor ? Ink.accent : nil
+        picker.setAccessibilitySelected(pickingColor)
+        for (i, item) in dots.enumerated() { item.selected = colors[i].0 == color }
+        custom.isHidden = sampled == nil
+        custom.selected = sampled == color
         for (i, item) in weights.enumerated() { item.selected = i == selectedWeight }
         options.isHidden = !hasOptions
         needsLayout = true
@@ -238,7 +295,7 @@ final class ShotTools: ShotBar {
 
     func place(near area: CGRect, inside rect: CGRect, above: Bool) {
         wide = rect.width >= 596
-        let size = CGSize(width: wide ? 596 : 314, height: rowHeight + (hasOptions ? 30 : 0))
+        let size = CGSize(width: wide ? 596 : min(314, rect.width), height: rowHeight + (hasOptions ? 30 : 0))
         let x = max(rect.minX, min(area.maxX - size.width, rect.maxX - size.width))
         let top = area.minY-size.height-12, bottom = area.maxY+12
         let y: CGFloat
@@ -251,12 +308,15 @@ final class ShotTools: ShotBar {
 
     override func layout() {
         super.layout()
-        let step: CGFloat = 33
+        let step: CGFloat = wide ? 31 : 33
         var x: CGFloat = 7
         var y: CGFloat = 6
-        for value in ShotTool.allCases {
-            tools[value]?.frame = CGRect(x: x, y: y, width: 32, height: 32)
-            x += step
+        let drawing = ShotTool.allCases.compactMap { tools[$0] } + [picker]
+        let spacing = wide ? step : floor((bounds.width - 12) / CGFloat(drawing.count))
+        if !wide { x = round((bounds.width - CGFloat(drawing.count) * spacing) / 2) }
+        for button in drawing {
+            button.frame = CGRect(x: x, y: y, width: spacing-1, height: 32)
+            x += spacing
         }
         if !wide { x = 13; y = 41 }
         for (index, command) in ShotAction.allCases.enumerated() {
@@ -265,7 +325,7 @@ final class ShotTools: ShotBar {
                 dividers[group].frame = CGRect(x: x+3.5, y: y+7, width: 1, height: 18)
                 x += wide ? 7 : 8
             }
-            actions[command]?.frame = CGRect(x: x, y: y, width: 32, height: 32)
+            actions[command]?.frame = CGRect(x: x, y: y, width: step-1, height: 32)
             x += step
         }
         options.frame = CGRect(x: round((bounds.width-298)/2), y: rowHeight-1, width: 298, height: 25)

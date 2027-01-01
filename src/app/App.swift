@@ -197,7 +197,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
 
-    func takeScreenshot(_ mode: ShotMode = .area, delay: Int = 0, fromShortcut: Bool = false) {
+    func takeScreenshot(_ mode: ShotMode = .capture, delay: Int = 0, fromShortcut: Bool = false) {
         guard !suspended, prefs.enabled, settings?.recording != true, NSApp.modalWindow == nil else { return }
         if recorder.isActive { recorder.stop(); return }
         toast?.orderOut(nil)
@@ -261,8 +261,8 @@ final class App: NSObject, NSApplicationDelegate {
         shot.image = NSImage(systemSymbolName: "camera", accessibilityDescription: nil)
         let actions = NSMenu()
         for mode in ShotMode.allCases where mode != .record {
-            let keys = mode == .area ? shotKey.current.map { "    " + $0.title } ?? "" : ""
-            actions.command(mode.title + keys, icon: mode.icon) { [weak self] in self?.takeScreenshot(mode) }
+            let keys = mode == .capture ? shotKey.current.map { "    " + $0.title } ?? "" : ""
+            actions.command((mode == .capture ? tr("shot.pick") : mode.title) + keys, icon: mode.icon) { [weak self] in self?.takeScreenshot(mode) }
         }
         actions.divider()
         let timer = NSMenuItem(title: tr("shot.timer"), action: nil, keyEquivalent: "")

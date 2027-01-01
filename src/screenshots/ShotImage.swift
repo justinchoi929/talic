@@ -55,7 +55,7 @@ struct ShotImage {
         context.translateBy(x: -frame.minX - rect.minX / scaleX, y: -frame.minY - rect.minY / scaleY)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        draw(marks)
+        draw(marks, dirty: area)
         NSGraphicsContext.restoreGraphicsState()
         return context.makeImage()
     }
@@ -83,14 +83,14 @@ struct ShotImage {
 enum ShotTool: String, CaseIterable {
     case rectangle, ellipse, arrow, pen, highlight, text, number, mosaic, cover
 
-    var icon: String {
+    var icon: String? {
         switch self {
         case .rectangle: return "rectangle"
         case .ellipse: return "circle"
         case .arrow: return "arrow.up.right"
         case .pen: return "pencil"
         case .highlight: return "highlighter"
-        case .text: return "textformat"
+        case .text: return nil
         case .number: return "number.circle"
         case .mosaic: return "square.grid.3x3.fill"
         case .cover: return "rectangle.fill"
@@ -118,6 +118,7 @@ enum ShotTool: String, CaseIterable {
 }
 
 struct ShotMark {
+    static let textInset = CGSize(width: 4, height: 2)
     let tool: ShotTool
     let ink: Int
     let width: CGFloat
@@ -150,9 +151,9 @@ struct ShotMark {
             if hypot(end.x-point.x, end.y-point.y) >= 0.7 { points.append(point) }
             return
         }
-        if tool == .text || tool == .number { return }
+        if tool == .number { return }
         var target = point
-        if constrained {
+        if constrained && tool != .text {
             let dx = point.x-start.x, dy = point.y-start.y
             if tool == .arrow {
                 let a = (atan2(dy, dx) / (.pi / 4)).rounded() * (.pi / 4)
@@ -209,11 +210,17 @@ struct ShotMark {
             drawLine(text, in: badge, font: uiFont(min(15, radius+1), .bold), color: foreground, align: .center)
             return
         case .text:
+            guard !text.isEmpty else { return }
             let shadow = NSShadow()
             shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
             shadow.shadowBlurRadius = 1.5
             shadow.shadowOffset = .init(width: 0, height: -0.5)
-            (text as NSString).draw(at: start, withAttributes: [.font: font, .foregroundColor: color, .shadow: shadow])
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: rect).addClip()
+            let box = rect.insetBy(dx: Self.textInset.width, dy: Self.textInset.height)
+            (text as NSString).draw(with: box, options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                    attributes: [.font: font, .foregroundColor: color, .shadow: shadow])
+            NSGraphicsContext.restoreGraphicsState()
             return
         case .mosaic:
             image.drawMosaic(rect, block: 4 + width*2)

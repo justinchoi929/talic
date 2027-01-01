@@ -83,12 +83,24 @@ func testShotZoom() throws {
 
     canvas.toolbar.tools[.text]?.tap?()
     canvas.mouseDown(with: shotEvent(canvas, .leftMouseDown, focus.x, focus.y))
+    canvas.mouseUp(with: shotEvent(canvas, .leftMouseUp, focus.x, focus.y))
     check(canvas.field?.frame.contains(focus) == true && canvas.field?.frame.maxX ?? 0 <= window.maxX,
           "文字输入框跟随放大后的落点")
-    canvas.field?.stringValue = "Review"
+    canvas.field?.string = "Review"
     _ = canvas.key(shotKey(36))
     check(canvas.marks.last?.start == target, "文本标注回写到原图位置")
     canvas.perform(.undo)
+    dragShot(canvas, focus.x + 180, focus.y + 104, focus.x, focus.y)
+    canvas.field?.string = "Zoom"
+    _ = canvas.key(shotKey(36))
+    check(canvas.marks.last?.rect == CGRect(origin: target, size: CGSize(width: 90, height: 52)),
+          "放大两倍后反拖文字框，宽高与落点按原图保存")
+    canvas.perform(.undo)
+    canvas.toolbar.picker.tap?()
+    canvas.mouseMoved(with: shotEvent(canvas, .mouseMoved, focus.x, focus.y))
+    check(canvas.loupe.color == ShotSample(canvas.image, at: target, marks: [])?.color && canvas.loupe.color != nil,
+          "放大取色使用图片上的对应像素")
+    _ = canvas.key(shotKey(53))
     canvas.toolbar.tools[.cover]?.tap?()
     dragShot(canvas, focus.x, focus.y, focus.x + 60, focus.y + 42)
     check(canvas.marks.first?.rect == CGRect(origin: target, size: CGSize(width: 30, height: 21)),

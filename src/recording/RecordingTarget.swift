@@ -1,14 +1,15 @@
 import AppKit
 import ScreenCaptureKit
 
-enum RecordingScope: CaseIterable {
+enum RecordingScope: String, CaseIterable {
     case area, window, display
 
-    var mode: ShotMode {
+    var title: String { tr("shot." + rawValue) }
+    var icon: String {
         switch self {
-        case .area: return .area
-        case .window: return .window
-        case .display: return .display
+        case .area: return "viewfinder"
+        case .window: return "macwindow"
+        case .display: return "display"
         }
     }
 }

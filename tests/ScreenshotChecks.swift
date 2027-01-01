@@ -161,6 +161,7 @@ func testScreenshots() throws {
     try testShotStitching()
     try testShotZoom()
     try testShotCanvas(picture)
+    try testShotInteractions()
     try testShotController(prefs,picture)
     try testPanelCapture(picture)
     try testImageMenu(prefs,picture)
@@ -313,7 +314,8 @@ private func testShotCanvas(_ picture: CGImage) throws {
     canvas.mouseMoved(with:shotEvent(canvas,.mouseMoved,150,80))
     try snapshot(canvas, "shot-start")
     _ = canvas.key(shotKey(49," "))
-    check(canvas.mode == .window, "空格切到窗口选择")
+    canvas.layoutSubtreeIfNeeded()
+    check(canvas.mode == .capture && canvas.modes.frame.midY > bounds.midY, "空格移动工具栏，不切换选取方式")
     _ = canvas.key(shotKey(49," "))
     dragShot(canvas,660,343,80,85)
     check(canvas.area==CGRect(x:80,y:85,width:580,height:258), "反向框选的尺寸")
@@ -349,9 +351,10 @@ private func testShotCanvas(_ picture: CGImage) throws {
     check(canvas.marks.count==1, "重做标注")
     canvas.toolbar.tools[.text]?.tap?()
     canvas.mouseDown(with:shotEvent(canvas,.leftMouseDown,420,185))
+    canvas.mouseUp(with:shotEvent(canvas,.leftMouseUp,420,185))
     check(!canvas.key(shotKey(46,"m")) && canvas.toolbar.tool == .text && canvas.field != nil,
           "标注文字时字母只用于输入")
-    canvas.field?.stringValue="评审"
+    canvas.field?.string="评审"
     _ = canvas.key(shotKey(36))
     check(canvas.marks.last?.text=="评审" && emitted.isEmpty, "文字输入时回车先结束编辑")
     canvas.toolbar.tools[.arrow]?.tap?()
@@ -425,7 +428,7 @@ private func testShotController(_ prefs: Preferences, _ picture: CGImage) throws
     }
     var errors=[String]()
     shots.onError = { errors.append($0) }
-    shots.start(.area,delay:3)
+    shots.start(.capture,delay:3)
     pump(0.02)
     shots.cancel()
     pump(0.12)
@@ -501,6 +504,23 @@ private func testShotController(_ prefs: Preferences, _ picture: CGImage) throws
     check(!shots.isActive && prompts==1 && board.string(forType:.string)=="2026", "取消后不显示过期结果，历史图片不额外触发权限")
     shots.openImage(Data([0,1,2]),action:.read)
     check(waitFor { !shots.isActive && errors.last==tr("shot.imageError") }, "损坏图片不会卡住")
+    allowed = true
+    guard let colors = activate() else { return }
+    let white = CGPoint(x: colors.bounds.width * 0.8, y: colors.bounds.midY)
+    let prior = captured.count
+    colors.updatePointer(at: white)
+    _ = colors.key(shotKey(8, "c"))
+    check(!shots.isActive && board.string(forType: .string) == "#FFFFFF" &&
+          waitFor { captured.count == prior + 1 && captured.last?.kind == .color },
+          "选取前复制颜色结束截图，只记录一条色值")
+    guard let picker = activate() else { return }
+    picker.select(.display)
+    picker.layoutSubtreeIfNeeded()
+    picker.toolbar.picker.tap?()
+    picker.updatePointer(at: white)
+    _ = picker.key(shotKey(8, "c", .shift))
+    check(shots.isActive && board.string(forType: .string) == "rgb(255, 255, 255)" && picker.area == picker.image.frame,
+          "标注时复制 RGB 不退出或改变选区")
 }
 
 private func testShotStitching() throws {

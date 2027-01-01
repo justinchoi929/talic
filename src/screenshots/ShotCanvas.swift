@@ -1,11 +1,17 @@
 import AppKit
 
 // 一块屏幕对应一张冻结画布。外部只收到最终裁切结果，取消不产生任何输出。
-final class ShotCanvas: TopView, NSTextFieldDelegate {
-    let image: ShotImage
+final class ShotCanvas: TopView, NSTextViewDelegate {
+    private let desktop: ShotImage
+    private var windowImage: ShotImage?
+    var image: ShotImage { windowImage ?? desktop }
+    private enum WindowRequest { case select, copy }
+    private var windowRequest: WindowRequest?
     let modes = ShotModes()
     let toolbar = ShotTools()
     let hint = ShotHint()
+    let guide = ShotGuide()
+    let loupe = ShotLoupe()
     let zoom: ShotZoom?
     private var pan: Pan?
     private enum Pan { case image(CGPoint), thumb(CGFloat) }
@@ -15,24 +21,26 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
     private var safeFrame: CGRect {
         CGRect(x: 10, y: topInset, width: bounds.width-20, height: bounds.height-topInset-12)
     }
-    private var hover: ShotWindow?
+    private(set) var hover: ShotWindow?
     private(set) var recording: RecordingSetup?
     private var scope: RecordingScope = .area
     private var recordingWindow: ShotWindow?
-    private var pickingWindow: Bool { mode == .window || (mode == .record && scope == .window) }
-    private(set) var mode: ShotMode = .area
+    private var snapping: Bool { canPickScreen && mode == .capture && area == nil }
+    private var sampling: Bool { snapping || toolbar.pickingColor }
+    var canFollowPointer: Bool { snapping && drag == nil && !busy }
+    private(set) var mode: ShotMode = .capture
     private(set) var area: CGRect?
     private(set) var marks = [ShotMark]()
     private var undone = [ShotMark]()
     private var draft: ShotMark?
-    private(set) var field: NSTextField?
+    private(set) var field: ShotTextBox?
     private(set) var translation: ImageTranslationView?
     private var cursor: CGPoint?
-    private var tracking: NSTrackingArea?
     private var preferTop = false
+    private var modesAtBottom = false
     private var drag: Drag?
     private enum Drag {
-        case create(CGPoint), move(CGRect, CGPoint), resize(CGRect, ShotHandle), draw
+        case press(CGPoint), create(CGPoint), move(CGRect, CGPoint), resize(CGRect, ShotHandle), draw
     }
 
     var chooseMode: ((ShotMode) -> Void)?
@@ -42,11 +50,13 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
     var onDelay: ((Int) -> Void)?
     var onCancel: (() -> Void)?
     var onFinish: ((ShotAction, CGImage, CGRect) -> Void)?
+    var onCopyColor: ((String) -> Void)?
+    var onEnterDisplay: (() -> Void)?
     var onFocus: (() -> Void)?
     var onFailure: ((String) -> Void)?
     var busy = false {
         didSet {
-            if busy { drag = nil; hint.hide() }
+            if busy { drag = nil; hint.hide(); loupe.isHidden = true }
             needsLayout = true
             needsDisplay = true
         }
@@ -54,17 +64,20 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
 
     init(size: CGSize, image: ShotImage, windows: [ShotWindow] = [], topInset: CGFloat = 12,
          canPickScreen: Bool = true, zoomable: Bool = false) {
-        self.image = image
+        desktop = image
         self.windows = windows
         self.topInset = topInset
         self.canPickScreen = canPickScreen
         zoom = zoomable ? ShotZoom(size: image.frame.size, screen: size, topInset: topInset) : nil
         super.init(frame: NSRect(origin: .zero, size: size))
-        add(modes, toolbar, hint)
+        add(guide, modes, toolbar, loupe, hint)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited,
+                                        .inVisibleRect, .enabledDuringMouseDrag], owner: self))
         if let zoom {
             addSubview(zoom, positioned: .below, relativeTo: hint)
             zoom.changed = { [weak self] in
                 self?.hint.hide()
+                self?.loupe.isHidden = true
                 self?.commitText()
                 self?.needsDisplay = true
                 self?.translation?.needsDisplay = true
@@ -75,8 +88,10 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         modes.cancel = { [weak self] in self?.onCancel?() }
         toolbar.action = { [weak self] in self?.perform($0) }
         toolbar.toolChanged = { [weak self] in
-            self?.commitText()
-            self?.redraw()
+            guard let self else { return }
+            self.commitText()
+            self.redraw()
+            if let cursor = self.cursor { self.updatePointer(at: cursor) }
         }
         setAccessibilityLabel(tr("shot.start"))
         modes.select(mode)
@@ -96,15 +111,6 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         hint.show(for: button, in: bar, within: safeFrame)
     }
 
-    override func updateTrackingAreas() {
-        if let tracking { removeTrackingArea(tracking) }
-        let region = NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited,
-                                    .inVisibleRect, .enabledDuringMouseDrag], owner: self)
-        tracking = region
-        addTrackingArea(region)
-        super.updateTrackingAreas()
-    }
-
     private func requestMode(_ target: ShotMode) {
         window?.makeKey()
         onFocus?()
@@ -113,6 +119,9 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
 
     func select(_ target: ShotMode) {
         endTranslation()
+        loupe.isHidden = true
+        windowImage = nil
+        windowRequest = nil
         mode = target
         modes.select(target)
         recording?.removeFromSuperview()
@@ -121,7 +130,7 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         if target == .record {
             let setup = RecordingSetup()
             setup.choose = { [weak self] in self?.selectScope($0) }
-            setup.back.tap = { [weak self] in self?.requestMode(.area) }
+            setup.back.tap = { [weak self] in self?.requestMode(.capture) }
             setup.cancel.tap = { [weak self] in self?.onCancel?() }
             setup.start.tap = { [weak self] in self?.startRecording() }
             recording = setup
@@ -138,7 +147,7 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
     }
 
     func resetOtherScreen() {
-        if area != nil || hover != nil { select(mode == .record ? .record : .area) }
+        if area != nil || hover != nil { select(mode == .record ? .record : .capture) }
     }
 
     private func selectScope(_ target: RecordingScope) {
@@ -159,6 +168,7 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
 
     func translate(_ image: CGImage, with translator: TranslationEngine) -> ImageTranslationView? {
         guard let area, translation == nil else { return nil }
+        if toolbar.pickingColor { toolbar.picker.tap?() }
         let view = ImageTranslationView(image: image, area: area, bounds: bounds, safeFrame: safeFrame, translator: translator)
         translation = view
         addSubview(view, positioned: .below, relativeTo: zoom ?? hint)
@@ -179,6 +189,7 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
 
     private func redraw() {
         hint.hide()
+        loupe.isHidden = true
         toolbar.canUndo(!marks.isEmpty, redo: !undone.isEmpty)
         needsLayout = true
         needsDisplay = true
@@ -189,7 +200,8 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         modes.isHidden = !canPickScreen || recording != nil || area != nil || drag != nil || busy
         toolbar.isHidden = recording != nil || area == nil || drag != nil || busy || translation != nil
         zoom?.isHidden = busy || drag != nil
-        if !modes.isHidden { modes.place(in: safeFrame) }
+        if !modes.isHidden { modes.place(in: safeFrame, atBottom: modesAtBottom) }
+        placeGuide()
         if let recording {
             recording.isHidden = drag != nil || busy
             recording.start.isEnabled = area.map(RecordingTarget.isUsable) == true
@@ -198,6 +210,11 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
             toolbar.place(near: area, inside: safeFrame, above: preferTop)
             if translation == nil { zoom?.place(beside: toolbar, inside: safeFrame, above: preferTop) }
         }
+    }
+
+    private func placeGuide() {
+        guard snapping, !modes.isHidden else { guide.isHidden = true; return }
+        guide.place(in: safeFrame, avoiding: modes.frame, pointer: cursor, loupe: loupe.isHidden ? .null : loupe.frame)
     }
 
     private func handle(at point: CGPoint) -> ShotHandle? {
@@ -217,6 +234,7 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
             recording?.frame.contains(point) == true ||
             (mode == .record && scope != .area) { NSCursor.arrow.set(); return }
         if let zoom, !zoom.viewport.insetBy(dx: -6, dy: -6).contains(point) { NSCursor.arrow.set(); return }
+        if toolbar.pickingColor { NSCursor.crosshair.set(); return }
         if let handle = handle(at: point) {
             switch handle {
             case .top, .bottom: NSCursor.resizeUpDown.set()
@@ -230,21 +248,44 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         } else { NSCursor.crosshair.set() }
     }
 
+    override func mouseEntered(with event: NSEvent) {
+        if window?.isKeyWindow == false && canFollowPointer { onEnterDisplay?() }
+        mouseMoved(with: event)
+    }
+
     override func mouseMoved(with event: NSEvent) {
-        guard translation == nil else { return }
-        let p = convert(event.locationInWindow, from: nil)
+        loupe.rgb = event.modifierFlags.contains(.shift)
+        updatePointer(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        loupe.rgb = event.modifierFlags.contains(.shift)
+    }
+
+    func updatePointer(at p: CGPoint) {
+        guard translation == nil, drag == nil else { return }
         moveCursor(p)
-        guard !busy, area == nil, zoom == nil else { return }
-        if let cursor { setNeedsDisplay(loupeRect(cursor)) }
-        cursor = (!modes.isHidden && modes.frame.contains(p)) || recording?.frame.contains(p) == true ? nil : p
-        if let cursor { setNeedsDisplay(loupeRect(cursor)) }
-        if pickingWindow {
-            let next = cursor == nil ? nil : windowChoice(at: p)
+        guard !busy else { return }
+        let bar: ShotBar = recording ?? (area == nil ? modes : toolbar)
+        cursor = bounds.contains(p) ? p : nil
+        let overControls = (!bar.isHidden && bar.frame.contains(p)) || zoom?.frame.contains(p) == true ||
+                           zoom?.hitsThumb(p) == true
+        if snapping || (recording != nil && scope == .window && area == nil) {
+            let next = cursor == nil || overControls ? nil : windowChoice(at: p)
             if next?.window.windowID != hover?.window.windowID {
                 hover = next
                 needsDisplay = true
             }
         }
+        if let cursor, sampling, !overControls, let sample = colorSample(at: cursor) {
+            loupe.show(sample, near: cursor, within: safeFrame, avoiding: bar.frame)
+        } else { loupe.isHidden = true }
+        if area == nil { placeGuide() }
+    }
+
+    private func colorSample(at point: CGPoint) -> ShotSample? {
+        if let zoom, !zoom.viewport.contains(point) { return nil }
+        return ShotSample(image, at: zoom?.point(inImage: point) ?? point, marks: marks)
     }
 
     private func windowChoice(at point: CGPoint) -> ShotWindow? {
@@ -257,6 +298,8 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         hint.hide()
         cursor = nil
         hover = nil
+        loupe.isHidden = true
+        placeGuide()
         needsDisplay = true
     }
 
@@ -293,13 +336,23 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
 
     override func mouseDown(with event: NSEvent) {
         hint.hide()
+        let location = convert(event.locationInWindow, from: nil)
+        if windowRequest != nil, event.clickCount == 2, area?.contains(location) == true {
+            windowRequest = .copy
+            return
+        }
         guard !busy, translation == nil else { return }
         window?.makeKey()
         onFocus?()
         commitText()
         window?.makeFirstResponder(self)
-        let location = convert(event.locationInWindow, from: nil)
         if zoom?.hitsThumb(location) == true { beginPan(at: location); return }
+        if toolbar.pickingColor {
+            if let sample = colorSample(at: location) { toolbar.useSample(sample.color) }
+            return
+        }
+        loupe.isHidden = true
+        cursor = nil
         if let zoom, !zoom.viewport.insetBy(dx: -6, dy: -6).contains(location) { return }
         let point = zoom?.point(inImage: location) ?? location
         if mode == .record && scope == .display { return }
@@ -315,29 +368,16 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
             return
         }
         guard event.clickCount == 1 else { return }
-        if area == nil, mode == .window {
-            guard let choice = windowChoice(at: point) else { return }
-            // 菜单已收起，面板内容也可能刷新，直接从按键时的画面裁切。
-            if choice.window.owningApplication?.processID == getpid() {
-                area = choice.rect.intersection(image.frame)
-                hover = nil
-                redraw()
-            } else { onWindow?(choice) }
-            return
-        }
         if let area, let edge = handle(at: location) {
             drag = .resize(area, edge)
         } else if let area, area.contains(point) {
             if let tool = toolbar.tool {
                 let mark = ShotMark(tool, from: point, color: toolbar.color, width: toolbar.weight)
                 draft = mark
-                switch tool {
-                case .text: beginText(mark, in: area)
-                case .number:
+                if tool == .number {
                     draft?.text = String(marks.filter { $0.tool == .number }.count + 1)
                     commitMark()
-                default: drag = .draw
-                }
+                } else { drag = .draw }
             } else if zoom != nil && area == image.frame {
                 beginPan(at: location)
                 return
@@ -345,8 +385,10 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
                 drag = .move(area, point)
                 NSCursor.closedHand.set()
             }
-        } else if image.frame.contains(point) {
-            drag = .create(point)
+        } else if desktop.frame.contains(point) {
+            if windowImage != nil && !image.frame.contains(point) { select(.capture) }
+            if snapping { hover = windowChoice(at: point) }
+            drag = .press(point)
         }
         redraw()
     }
@@ -364,18 +406,24 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         }
         guard let drag, !busy else { return }
         let p = image.frame.clamp(zoom.map { $0.point(inImage: $0.viewport.clamp(location)) } ?? location)
-        cursor = p
         switch drag {
-        case .create(let start):
-            if area != nil && !marks.isEmpty { clearMarks() }
+        case .press(let start), .create(let start):
             var width = p.x - start.x, height = p.y - start.y
+            // 越过阈值就只认拖选。即便随后又回到起点，也不选中整窗。
+            if case .press = drag {
+                let distance = max(abs(width), abs(height)) * (zoom?.factor ?? 1)
+                guard distance >= 3 else { return }
+                self.drag = .create(start)
+                hover = nil
+                toolbar.tool = nil
+                clearMarks()
+            }
             if event.modifierFlags.contains(.shift) {
                 let side = min(abs(width), abs(height))
                 width = width < 0 ? -side : side
                 height = height < 0 ? -side : side
             }
             area = CGRect(x: start.x, y: start.y, width: width, height: height).standardized
-            toolbar.tool = nil
         case let .resize(original, edge):
             area = edge.resizing(original, to: p, within: image.frame)
         case let .move(original, start):
@@ -405,19 +453,21 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
             else { NSCursor.arrow.set() }
             return
         }
+        mouseDragged(with: event)
         guard let drag else { return }
-        if case .draw = drag {
-            mouseDragged(with: event)
-            commitMark()
-        } else if case .create(let start) = drag {
-            let location = convert(event.locationInWindow, from: nil)
-            let end = zoom?.point(inImage: location) ?? location
-            if start != end { mouseDragged(with: event) }
-        } else { mouseDragged(with: event) }
         self.drag = nil
+        if case .press(let start) = drag, snapping {
+            pickWindow(at: start)
+            return
+        }
+        if case .draw = drag {
+            if let draft, draft.tool == .text, let area { beginText(draft, in: area) }
+            else { commitMark() }
+        }
         if let area, area.width < 3 || area.height < 3 { self.area = nil }
-        cursor = nil
-        moveCursor(convert(event.locationInWindow, from: nil))
+        let location = convert(event.locationInWindow, from: nil)
+        cursor = location
+        moveCursor(location)
         redraw()
         if mode == .scroll, let area, case .create = drag {
             guard area.height >= 72, area.width >= 64 else {
@@ -431,15 +481,44 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         }
     }
 
+    private func pickWindow(at point: CGPoint) {
+        hover = nil
+        guard let choice = windowChoice(at: point) else {
+            redraw()
+            return
+        }
+        area = choice.rect.intersection(desktop.frame)
+        redraw()
+        // Talic 的菜单可能已收起，直接用冻结帧。其他应用仍取独立窗口，保留被遮住的部分。
+        if choice.window.owningApplication?.processID != getpid(), let onWindow {
+            windowRequest = .select
+            onWindow(choice)
+        }
+    }
+
+    func showWindow(_ shot: ShotImage) {
+        let copy = windowRequest == .copy
+        windowRequest = nil
+        windowImage = shot
+        area = shot.frame
+        redraw()
+        if copy { perform(.copy) }
+    }
+
     override func rightMouseDown(with event: NSEvent) {
         if busy { onCancel?(); return }
+        if toolbar.pickingColor { toolbar.picker.tap?(); return }
         if recording != nil {
-            if area != nil { selectScope(.area) } else { requestMode(.area) }
+            if area != nil { selectScope(.area) } else { requestMode(.capture) }
             return
         }
         if field != nil { discardText(); return }
         if toolbar.tool != nil { toolbar.tool = nil; redraw() }
-        else if area != nil { select(canPickScreen ? .area : .display) }
+        else if area != nil {
+            select(canPickScreen ? .capture : .display)
+            layoutSubtreeIfNeeded()
+            updatePointer(at: convert(event.locationInWindow, from: nil))
+        }
         else { onCancel?() }
     }
 
@@ -459,28 +538,7 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
     }
 
     private func beginText(_ mark: ShotMark, in area: CGRect) {
-        let height = ceil(mark.font.pointSize * 1.55)
-        let left = max(area.minX, min(mark.start.x, area.maxX - 62))
-        let top = max(area.minY, min(mark.start.y, area.maxY - height))
-        draft?.points = [CGPoint(x: left, y: top)]
-        let line = CGRect(x: left, y: top, width: max(60, area.maxX-left), height: height)
-        var frame = line
-        if let zoom {
-            frame = zoom.project(line)
-            frame.size.height = max(24, frame.height)
-            frame.size.width = max(60, min(frame.width, zoom.viewport.maxX - frame.minX))
-            frame = frame.moved(by: .zero, within: zoom.viewport)
-        }
-        let editor = NSTextField(frame: frame.offsetBy(dx: -2, dy: -2))
-        editor.isBordered = false
-        editor.backgroundColor = NSColor.black.withAlphaComponent(0.38)
-        editor.textColor = NSColor(hex: mark.ink)
-        editor.font = zoom.map { uiFont(max(12, mark.font.pointSize * $0.factor), .semibold) } ?? mark.font
-        editor.focusRingType = .none
-        editor.maximumNumberOfLines = 1
-        editor.cell?.usesSingleLineMode = true
-        editor.cell?.isScrollable = true
-        editor.placeholderString = tr("shot.text")
+        let editor = ShotTextBox(mark: mark, area: area, zoom: zoom)
         editor.delegate = self
         field = editor
         addSubview(editor)
@@ -497,7 +555,9 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
 
     private func commitText() {
         guard let field else { return }
-        draft?.text = field.stringValue
+        let box = field.imageRect
+        draft?.points = [box.origin, CGPoint(x: box.maxX, y: box.maxY)]
+        draft?.text = field.string
         field.delegate = nil
         self.field = nil
         field.removeFromSuperview()
@@ -505,8 +565,8 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         window?.makeFirstResponder(self)
     }
 
-    func controlTextDidEndEditing(_ notification: Notification) {
-        if let editor = notification.object as? NSTextField, editor === field { commitText() }
+    func textDidEndEditing(_ notification: Notification) {
+        if notification.object as? ShotTextBox === field { commitText() }
     }
 
     func perform(_ action: ShotAction) {
@@ -535,20 +595,39 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         if !busy, drag == nil, field == nil, zoom?.key(event) == true { return true }
         if let translation { return translation.key(event) }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if field != nil {
-            if (field?.currentEditor() as? NSTextView)?.hasMarkedText() == true { return false }
+        if let field {
+            if field.hasMarkedText() { return false }
             switch event.keyCode {
             case 53: discardText(); window?.makeFirstResponder(self); return true
-            case 36, 76: commitText(); return true
+            case 36, 76:
+                if flags.contains(.shift) { field.insertNewline(nil) }
+                else { commitText() }
+                return true
             default: return false
             }
         }
-        if event.keyCode == 53 { onCancel?(); return true }
+        if event.keyCode == 53 {
+            if toolbar.pickingColor { toolbar.picker.tap?() } else { onCancel?() }
+            return true
+        }
+        if windowRequest != nil && (event.keyCode == 36 || event.keyCode == 76 ||
+            (flags == .command && event.charactersIgnoringModifiers?.lowercased() == "c")) {
+            windowRequest = .copy
+            return true
+        }
         guard !busy, drag == nil else { return true }
         let key = event.charactersIgnoringModifiers?.lowercased()
+        if key == "c", flags.isEmpty || flags == .shift, sampling {
+            if let color = loupe.color, !event.isARepeat { onCopyColor?(flags == .shift ? color.css : color.hex) }
+            return true
+        }
+        if flags.isEmpty, key == "i", area != nil, recording == nil {
+            if !event.isARepeat { toolbar.picker.tap?() }
+            return true
+        }
         if flags.isEmpty, key == "v", canPickScreen, marks.isEmpty, !event.isARepeat {
             let previous = area
-            requestMode(mode == .record ? .area : .record)
+            requestMode(mode == .record ? .capture : .record)
             area = previous
             redraw()
             return true
@@ -572,6 +651,9 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
             case "z": perform(flags.contains(.shift) ? .redo : .undo)
             case "a":
                 area = image.frame
+                cursor = nil
+                hover = nil
+                loupe.isHidden = true
                 redraw()
             case "w": onCancel?()
             default: return false
@@ -582,8 +664,13 @@ final class ShotCanvas: TopView, NSTextFieldDelegate {
         switch event.keyCode {
         case 36, 76: perform(.copy)
         case 49:
-            if area == nil && canPickScreen { requestMode(mode == .area ? .window : .area) }
-            else { preferTop.toggle(); redraw() }
+            if !event.isARepeat {
+                if area == nil && canPickScreen { modesAtBottom.toggle() }
+                else { preferTop.toggle() }
+                redraw()
+                layoutSubtreeIfNeeded()
+                if let cursor { updatePointer(at: cursor) }
+            }
         case 51: perform(.undo)
         case 123...126:
             guard let area else { return true }
@@ -616,8 +703,12 @@ extension ShotCanvas {
         fill(bounds, NSColor(hex: 0x171B24))
         if let zoom { zoom.drawImage(image.original, in: image.frame) }
         else {
-            image.display.draw(in: image.frame, from: .zero, operation: .sourceOver, fraction: 1,
-                               respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
+            desktop.display.draw(in: desktop.frame, from: .zero, operation: .sourceOver, fraction: 1,
+                                 respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
+            if let windowImage {
+                windowImage.display.draw(in: windowImage.frame, from: .zero, operation: .sourceOver, fraction: 1,
+                                         respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
+            }
         }
         let visible = area ?? hover?.rect.intersection(bounds)
         let selection = visible.map { zoom?.project($0) ?? $0 }
@@ -638,6 +729,12 @@ extension ShotCanvas {
             NSBezierPath(rect: visible).addClip()
             image.draw(marks, draft: field == nil ? draft : nil, dirty: zoom == nil ? dirtyRect : nil)
             NSGraphicsContext.restoreGraphicsState()
+            if let draft, draft.tool == .text, field == nil {
+                let box = zoom?.project(draft.rect) ?? draft.rect
+                fill(box, NSColor.systemBlue.withAlphaComponent(0.09))
+                outline(box, .white, radius: 2, width: 2)
+                outline(box, .systemBlue, radius: 2, width: 1)
+            }
             NSGraphicsContext.saveGraphicsState()
             if let zoom {
                 var clip = zoom.viewport
@@ -646,7 +743,8 @@ extension ShotCanvas {
                 NSBezierPath(rect: clip.insetBy(dx: -5, dy: 0)).addClip()
             }
             outline(selection, .white.withAlphaComponent(0.95), radius: 2, width: 1.5)
-            outline(selection.insetBy(dx: -1, dy: -1), NSColor(hex: 0x287BFF), radius: 3, width: 1.2)
+            let edge = hover == nil ? selection.insetBy(dx: -1, dy: -1) : selection.insetBy(dx: 1, dy: 1)
+            outline(edge, NSColor(hex: 0x287BFF), radius: 3, width: hover == nil ? 1.2 : 1.6)
             if area != nil, drag == nil, !busy, mode != .record || scope == .area {
                 for edge in ShotHandle.allCases {
                     let p = edge.point(in: selection)
@@ -656,17 +754,18 @@ extension ShotCanvas {
                 }
             }
             NSGraphicsContext.restoreGraphicsState()
-            if zoom != nil || visible.minY > 32 || visible.minX > 10 || visible.width < bounds.width-10 {
+            if hover != nil || zoom != nil || visible.minY > 32 || visible.minX > 10 || visible.width < bounds.width-10 {
                 let pixels = image.pixels(visible)
                 let small = (mode == .scroll && (visible.width < 64 || visible.height < 72)) ||
                             (mode == .record && !RecordingTarget.isUsable(visible))
                 let text = small ? tr("shot.enlarge") : "\(Int(pixels.width)) × \(Int(pixels.height))"
                 let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
                 let width = textWidth(text, font)+18
-                let left = max(selection.minX, zoom?.viewport.minX ?? 0)
+                let left = max(selection.minX, zoom?.viewport.minX ?? 7)
                 let top = zoom.map { $0.viewport.minY - 31 } ?? (visible.minY >= 33 ? visible.minY-31 : visible.minY+7)
                 let box = CGRect(x: min(left, bounds.width-width-6), y: top, width: width, height: 24)
-                if (toolbar.isHidden || !box.intersects(toolbar.frame)), recording?.frame.intersects(box) != true,
+                if (modes.isHidden || !box.intersects(modes.frame)), (toolbar.isHidden || !box.intersects(toolbar.frame)),
+                   recording?.frame.intersects(box) != true,
                    zoom?.frame.intersects(box) != true {
                     fill(box, NSColor.black.withAlphaComponent(0.72), radius: 8)
                     drawLine(text, in: box, font: font, color: .white, align: .center)
@@ -681,39 +780,10 @@ extension ShotCanvas {
             fill(box, NSColor.black.withAlphaComponent(0.70), radius: 17.5)
             drawLine(text, in: box, font: font, color: .white, align: .center)
         }
-        if let cursor, area == nil, mode == .area, !busy, image.frame.contains(cursor) {
-            drawLoupe(at: cursor)
-        }
         if busy && mode != .scroll {
             let box = CGRect(x: bounds.midX-73, y: bounds.midY-18, width: 146, height: 36)
             fill(box, NSColor.black.withAlphaComponent(0.8), radius: 14)
             drawLine(tr("shot.busy"), in: box, font: uiFont(13,.medium), color: .white, align: .center)
         }
-    }
-
-    private func loupeRect(_ p: CGPoint) -> CGRect {
-        CGRect(x: (p.x+110 < bounds.width ? p.x+18 : p.x-108).rounded(),
-               y: (p.y+110 < bounds.height ? p.y+18 : p.y-108).rounded(), width: 90, height: 90)
-    }
-
-    private func drawLoupe(at p: CGPoint) {
-        let x = (p.x-image.frame.minX)*image.scaleX, y = (p.y-image.frame.minY)*image.scaleY
-        let region = CGRect(x: floor(x)-7, y: floor(y)-7, width: 15, height: 15)
-        let source = region.intersection(CGRect(x: 0, y: 0, width: image.original.width, height: image.original.height))
-        guard !source.isEmpty, let closeup = image.original.cropping(to: source) else { return }
-        let box = loupeRect(p)
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: box, xRadius: 11, yRadius: 11).addClip()
-        fill(box, .black)
-        let target = CGRect(x: box.minX+(source.minX-region.minX)*6, y: box.minY+(source.minY-region.minY)*6,
-                            width: source.width*6, height: source.height*6)
-        NSImage(cgImage: closeup, size: target.size).draw(in: target, from: .zero, operation: .copy,
-                fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
-        fill(CGRect(x: box.midX-3, y: box.minY, width: 6, height: 90), NSColor.systemBlue.withAlphaComponent(0.26))
-        fill(CGRect(x: box.minX, y: box.midY-3, width: 90, height: 6), NSColor.systemBlue.withAlphaComponent(0.26))
-        outline(box.insetBy(dx: 41.5, dy: 41.5), .white, radius: 0, width: 1)
-        outline(box.insetBy(dx: 40.5, dy: 40.5), .black, radius: 0, width: 1)
-        outline(box, .white.withAlphaComponent(0.92), radius: 11, width: 2)
-        NSGraphicsContext.restoreGraphicsState()
     }
 }

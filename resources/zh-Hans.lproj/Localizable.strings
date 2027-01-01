@@ -228,6 +228,12 @@
 /* 截图 */
 "shot.section" = "截图";
 "shot.start" = "截图";
+"shot.capture" = "截图";
+"shot.pick" = "窗口或选区";
+"shot.guide" = "单击选窗口，拖动框选";
+"shot.copyHex" = "复制 HEX";
+"shot.copyRGB" = "复制 RGB";
+"shot.eyedropper" = "吸取标注颜色";
 "shot.area" = "选区";
 "shot.window" = "窗口";
 "shot.display" = "全屏";
@@ -239,7 +245,7 @@
 "shot.arrow" = "箭头";
 "shot.pen" = "画笔";
 "shot.highlight" = "荧光笔";
-"shot.text" = "文字";
+"shot.text" = "文本框";
 "shot.number" = "序号";
 "shot.mosaic" = "马赛克";
 "shot.cover" = "实色遮挡";
@@ -289,8 +295,7 @@
 "shot.keyOff" = "未设置";
 "shot.changeKey" = "更改截图快捷键";
 "shot.keyBusy" = "截图快捷键已被占用，请换一个。";
-"shot.keyHint" = "双击选区复制截图，按 V 切换到录屏。";
-"shot.keyMode" = "切换选区和窗口";
+"shot.keyHint" = "单击选窗口，拖动框选。双击或回车复制。";
 "shot.keyShift" = "移动工具栏";
 "shot.keyMove" = "微调选区";
 "shot.keyResult" = "复制截图";

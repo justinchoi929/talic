@@ -228,6 +228,12 @@
 /* Screenshots */
 "shot.section" = "Screenshots";
 "shot.start" = "Take Screenshot";
+"shot.capture" = "Capture";
+"shot.pick" = "Window or Area";
+"shot.guide" = "Click a window or drag an area";
+"shot.copyHex" = "Copy HEX";
+"shot.copyRGB" = "Copy RGB";
+"shot.eyedropper" = "Pick Annotation Color";
 "shot.area" = "Area";
 "shot.window" = "Window";
 "shot.display" = "Screen";
@@ -239,7 +245,7 @@
 "shot.arrow" = "Arrow";
 "shot.pen" = "Pen";
 "shot.highlight" = "Highlighter";
-"shot.text" = "Text";
+"shot.text" = "Text Box";
 "shot.number" = "Number";
 "shot.mosaic" = "Pixelate";
 "shot.cover" = "Redact";
@@ -289,8 +295,7 @@
 "shot.keyOff" = "Not Set";
 "shot.changeKey" = "Change screenshot shortcut";
 "shot.keyBusy" = "Screenshot shortcut in use. Choose another.";
-"shot.keyHint" = "Double-click to copy a screenshot or press V to record.";
-"shot.keyMode" = "Switch between area and window";
+"shot.keyHint" = "Click a window or drag an area. Press Return to copy.";
 "shot.keyShift" = "Move toolbar";
 "shot.keyMove" = "Nudge selection";
 "shot.keyResult" = "Copy screenshot";

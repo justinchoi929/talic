@@ -34,7 +34,7 @@ final class Screenshots {
         self.access = access
     }
 
-    func start(_ mode: ShotMode = .area, delay: Int = 0, including windows: Set<CGWindowID> = [],
+    func start(_ mode: ShotMode = .capture, delay: Int = 0, including windows: Set<CGWindowID> = [],
                beforeSelection: (() -> Void)? = nil) {
         guard savePanel == nil else { return }
         cancel()
@@ -126,10 +126,11 @@ final class Screenshots {
         for scene in scenes {
             let screen = scene.display
             let image = ShotImage(scene.image, frame: CGRect(origin: .zero, size: screen.frame.size))
-            let selected = mode == .display && screen.id != focus ? ShotMode.area : mode
+            let selected = mode == .display && screen.id != focus ? ShotMode.capture : mode
             let canvas = addCanvas(screen, image: image, windows: scene.windows, mode: selected, canPickScreen: true)
-            canvas.onWindow = { [weak self] choice in
-                self?.selectWindow(choice, on: screen)
+            canvas.onWindow = { [weak self, weak canvas] choice in
+                guard let canvas else { return }
+                self?.selectWindow(choice, on: screen, in: canvas)
             }
             canvas.onScroll = { [weak self] area, image in self?.startScroll(screen, area, image) }
             canvas.onRecord = { [weak self] area, window, options in
@@ -141,6 +142,10 @@ final class Screenshots {
         }
         let active = panels.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? panels.first
         active?.makeKeyAndOrderFront(nil)
+        if let active, let canvas = active.contentView as? ShotCanvas {
+            canvas.layoutSubtreeIfNeeded()
+            canvas.updatePointer(at: canvas.convert(active.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil))
+        }
     }
 
     private func startScroll(_ screen: ShotDisplay, _ area: CGRect, _ image: CGImage) {
@@ -201,6 +206,16 @@ final class Screenshots {
         canvas.select(mode)
         panel.contentView = canvas
         canvas.onCancel = { [weak self] in self?.cancel() }
+        canvas.onCopyColor = { [weak self, weak canvas] value in
+            self?.copyText(value, dismiss: canvas?.area == nil)
+        }
+        // 移到另一块屏幕后，C、⌘A 等快捷键跟随指针。开始框选后不再切换。
+        canvas.onEnterDisplay = { [weak self, weak panel] in
+            guard let self, self.panels.count > 1, self.panels.allSatisfy({
+                ($0.contentView as? ShotCanvas)?.canFollowPointer == true
+            }) else { return }
+            panel?.makeKey()
+        }
         canvas.onFailure = { [weak self] message in self?.cancel(); self?.onError?(message) }
         canvas.onFocus = { [weak self, weak canvas] in
             for other in self?.panels ?? [] where other.contentView !== canvas {
@@ -210,10 +225,10 @@ final class Screenshots {
         canvas.chooseMode = { [weak self, weak canvas] mode in
             for panel in self?.panels ?? [] {
                 guard let view = panel.contentView as? ShotCanvas else { continue }
-                view.select(mode == .display && view !== canvas ? .area : mode)
+                view.select(mode == .display && view !== canvas ? .capture : mode)
             }
         }
-        canvas.onDelay = { [weak self, weak canvas] delay in self?.start(canvas?.mode ?? .area, delay: delay) }
+        canvas.onDelay = { [weak self, weak canvas] delay in self?.start(canvas?.mode ?? .capture, delay: delay) }
         canvas.onFinish = { [weak self, weak canvas, weak panel] action, output, area in
             guard let self, let panel, let canvas else { return }
             let placement = canvas.zoom.map {
@@ -251,19 +266,18 @@ final class Screenshots {
         return canvas
     }
 
-    private func selectWindow(_ selected: ShotWindow, on screen: ShotDisplay) {
+    private func selectWindow(_ selected: ShotWindow, on screen: ShotDisplay, in canvas: ShotCanvas) {
         let token = generation
         setBusy(true)
         work = Task { @MainActor [weak self] in
             do {
-                let image = try await ShotSource.window(selected.window, scale: screen.scale)
+                let image = try await ShotSource.window(selected.window, on: screen)
                 guard let self, self.generation == token else { return }
                 let bounds = CGRect(origin: .zero, size: screen.frame.size)
                 let shot = bounds.contains(selected.rect) ? ShotImage(image, frame: selected.rect) :
                     ShotImage.fit(image, in: bounds.insetBy(dx: 28, dy: 72), scale: screen.scale)
-                self.hideCanvases()
-                let next = self.addCanvas(screen, image: shot, windows: [], mode: .display)
-                next.window?.makeKeyAndOrderFront(nil)
+                self.setBusy(false)
+                canvas.showWindow(shot)
             } catch {
                 guard let self, self.generation == token else { return }
                 self.cancel()
@@ -397,9 +411,9 @@ final class Screenshots {
         presentText(text, translating: true, fromImage: false)
     }
 
-    private func copyText(_ text: String) {
+    private func copyText(_ text: String, dismiss: Bool = true) {
         guard !text.isEmpty else { return }
-        cancel()
+        if dismiss { cancel() }
         if !monitor.putCapture(.text(text)) { onError?(tr("error.write")) }
     }
 

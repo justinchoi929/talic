@@ -154,7 +154,7 @@ final class Settings: NSObject, NSWindowDelegate {
             self.reload()
         }
         pane.add(shotShortcut, shotGrant, shotStatus)
-        let rows = [(tr("shot.keyMode"), tr("shortcut.space")), (tr("shot.keyMove"), "←  ↑  ↓  →"),
+        let rows = [(tr("shot.keyShift"), tr("shortcut.space")), (tr("shot.keyMove"), "←  ↑  ↓  →"),
                     (tr("shot.keyResult"), tr("shot.doubleClick")), (tr("shot.keyRead"), "T"),
                     (tr("image.translate"), "G"), (tr("shot.pinAction"), "P"), (tr("record.switch"), "V")]
         let steps = rows.indices.map { 265 + CGFloat($0)*29 }

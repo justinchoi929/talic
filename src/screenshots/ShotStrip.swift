@@ -304,7 +304,8 @@ final class ShotScrollSession {
     func follow(_ rect: CGRect, filter: @escaping () async throws -> SCContentFilter, ready: @escaping () -> Void) {
         frames.onStop = { [weak self] in self?.onCancel?() }
         frames.onFrame = { [weak self] sample in
-            guard let self, self.pending != nil, let frame = try? ShotSource.screenImage(sample) else { return }
+            guard let self, self.pending != nil, let raw = try? ShotSource.screenImage(sample) else { return }
+            let frame = self.screen.tagged(raw)
             if self.task == nil { self.capture(.moving, frame: frame); return }
             // 拼接大图时保留最早的过渡帧和最新一帧，不积压整段画面。
             if self.buffered.count == 2 { self.buffered.removeLast() }

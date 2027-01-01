@@ -68,7 +68,7 @@ private func testRecordingCanvas() throws {
     check(selected == canvas.area && audio == setup.options && copies == 0, "按回车只录制，保留所选音源与鼠标设置")
     let old = canvas.area
     _ = canvas.key(shotKey(9, "v"))
-    check(canvas.mode == .area && canvas.area == old, "切回截图保留选区")
+    check(canvas.mode == .capture && canvas.area == old, "切回截图保留选区")
     _ = canvas.key(shotKey(9, "v"))
     check(canvas.mode == .record && canvas.area == old && canvas.recording?.options == RecordingOptions(), "重新进入录屏时不沿用上次收音")
     _ = canvas.key(shotKey(0, "a", .command))

@@ -19,8 +19,7 @@ final class RecordingSetup: ShotBar {
         back.symbolSize = 13
         separator(38, y: 14)
         for scope in RecordingScope.allCases {
-            let mode = scope.mode
-            let button = ShotButton(mode.title, glyph: mode.icon, hint: mode.title)
+            let button = ShotButton(scope.title, glyph: scope.icon, hint: scope.title)
             button.pointSize = 12.5
             button.symbolSize = 13
             button.tap = { [weak self] in self?.choose?(scope) }
@@ -73,7 +72,7 @@ final class RecordingSetup: ShotBar {
         let end = 43 + 3*step
         for (index, scope) in RecordingScope.allCases.enumerated() {
             let button = scopes[scope]
-            button?.title = step < normal ? "" : scope.mode.title
+            button?.title = step < normal ? "" : scope.title
             button?.frame = CGRect(x: 43 + CGFloat(index)*step, y: 7, width: step-1, height: 32)
         }
         divider.isHidden = compact
