@@ -207,7 +207,9 @@ private func testPanelCapture(_ picture: CGImage) throws {
     browser.show(from: nil)
     browser.view.setQuery("Blue")
     let session = browser.session
+    NSCursor.iBeam.set()
     app.takeScreenshot(fromShortcut: true)
+    check(NSCursor.current == .iBeam, "准备截图时不把面板里的文字光标重置为箭头")
     check(waitFor { !shots.panels.isEmpty }, "面板打开时允许快捷键截图")
     pump(0.03)
     check(included == [[CGWindowID(panel.windowNumber)]] && panel.isVisible, "快捷键只保留当前剪贴板窗口")
@@ -420,11 +422,15 @@ private func testShotController(_ prefs: Preferences, _ picture: CGImage) throws
     check(prompts==1 && !shots.isActive && board.string(forType:.string)=="prior","拒绝截图不读屏或改剪贴板")
     allowed = true
     var requests=0
+    var capturedScreen: CGRect?
     prefs.excluded = ["example.hidden"]
     shots.capture = { screens, excluded, windows in
-        guard excluded.contains("example.hidden"), windows.isEmpty, let first = screens.first else { throw ShotError.capture }
+        guard excluded.contains("example.hidden"), windows.isEmpty,
+              let screen = screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? screens.first
+        else { throw ShotError.capture }
         requests+=1
-        return [ShotScene(display:first,image:picture,windows:[])]
+        capturedScreen = screen.frame
+        return [ShotScene(display:screen,image:picture,windows:[])]
     }
     var errors=[String]()
     shots.onError = { errors.append($0) }
@@ -439,10 +445,16 @@ private func testShotController(_ prefs: Preferences, _ picture: CGImage) throws
             check(false,"截图浮层可用")
             return nil
         }
-        check(panel.frame==NSScreen.screens.first?.frame, "覆盖所选屏幕完整坐标")
+        check(panel.frame == capturedScreen, "覆盖所选屏幕完整坐标")
         return canvas
     }
     guard let canceled=activate() else { return }
+    if let panel = canceled.window {
+        check(waitFor { panel.occlusionState.contains(.visible) }, "截图浮层首次可见")
+        let pointer = canceled.convert(panel.mouseLocationOutsideOfEventStream, from: nil)
+        let expected: NSCursor = canceled.modes.frame.contains(pointer) ? .arrow : .crosshair
+        check(NSCursor.current == expected, "不用移动鼠标就显示指针所在位置对应的光标")
+    }
     dragShot(canceled,300,280,40,32)
     _ = canceled.key(shotKey(53))
     check(!shots.isActive && board.string(forType:.string)=="prior" && captured.isEmpty, "取消保留原剪贴板")

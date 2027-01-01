@@ -1,7 +1,7 @@
 import AppKit
 
 // 一块屏幕对应一张冻结画布。外部只收到最终裁切结果，取消不产生任何输出。
-final class ShotCanvas: TopView, NSTextViewDelegate {
+final class ShotCanvas: TopView, NSTextViewDelegate, NSWindowDelegate {
     private let desktop: ShotImage
     private var windowImage: ShotImage?
     var image: ShotImage { windowImage ?? desktop }
@@ -253,7 +253,15 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
         return ShotHandle.hit(point, in: zoom?.project(area) ?? area)
     }
 
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let window, drag == nil, pan == nil else { return }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        if bounds.contains(point) { moveCursor(point) }
+    }
+
     private func moveCursor(_ point: CGPoint) {
+        // 窗口可见前设置光标只会更新 AppKit 缓存，鼠标静止时屏幕上仍是箭头。
+        guard window?.occlusionState.contains(.visible) == true else { return }
         let onControls = (!toolbar.isHidden && toolbar.frame.contains(point)) ||
                          (!modes.isHidden && modes.frame.contains(point))
         if onControls || busy || translation != nil || zoom?.frame.contains(point) == true || zoom?.hitsThumb(point) == true ||

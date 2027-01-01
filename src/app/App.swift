@@ -218,7 +218,7 @@ final class App: NSObject, NSApplicationDelegate {
                 windows.insert(CGWindowID(window.windowNumber))
             }
         }
-        screenshots.start(mode, delay: delay, including: windows) { [weak self, weak menu] in
+        screenshots.start(mode, delay: delay, including: windows, waitForDismissal: !fromShortcut) { [weak self, weak menu] in
             if let menu, self?.openMenu === menu { menu.cancelTrackingWithoutAnimation() }
         }
     }

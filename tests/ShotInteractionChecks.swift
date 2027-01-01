@@ -35,8 +35,13 @@ func testShotInteractions() throws {
     #endif
     let image = ShotImage(sampleDocument(), frame: CGRect(origin: .zero, size: size))
     let canvas = ShotCanvas(size: size, image: image, windows: windows)
+    NSCursor.arrow.set()
+    canvas.layoutSubtreeIfNeeded()
+    canvas.updatePointer(at: CGPoint(x: 270, y: 210))
+    check(!canvas.loupe.isHidden && NSCursor.current == .arrow, "画布显示前准备好放大镜，不提前缓存十字光标")
     panel.contentView = canvas
     canvas.layoutSubtreeIfNeeded()
+    check(waitFor { panel.occlusionState.contains(.visible) }, "截图测试窗口已显示")
     var output = [ShotAction]()
     canvas.onFinish = { action, _, _ in output.append(action) }
     var copied = [String]()

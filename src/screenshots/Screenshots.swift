@@ -34,18 +34,6 @@ final class Screenshots {
         self.access = access
     }
 
-    func start(_ mode: ShotMode = .capture, delay: Int = 0, including windows: Set<CGWindowID> = [],
-               beforeSelection: (() -> Void)? = nil) {
-        guard savePanel == nil else { return }
-        cancel()
-        if !access.allowed() {
-            guard !requested else { permissionHelp(); return }
-            requested = true
-            guard access.request() && access.allowed() else { return }
-        }
-        begin(mode, delay: delay, including: windows, beforeSelection: beforeSelection)
-    }
-
     private func permissionHelp() {
         let alert = NSAlert()
         alert.messageText = tr("shot.accessTitle")
@@ -56,7 +44,15 @@ final class Screenshots {
         if alert.runModal() == .alertFirstButtonReturn { access.settings() }
     }
 
-    private func begin(_ mode: ShotMode, delay: Int, including windows: Set<CGWindowID>, beforeSelection: (() -> Void)?) {
+    func start(_ mode: ShotMode = .capture, delay: Int = 0, including windows: Set<CGWindowID> = [],
+               waitForDismissal: Bool = false, beforeSelection: (() -> Void)? = nil) {
+        guard savePanel == nil else { return }
+        cancel()
+        if !access.allowed() {
+            guard !requested else { permissionHelp(); return }
+            requested = true
+            guard access.request() && access.allowed() else { return }
+        }
         capturing = true
         let token = generation
         work = Task { @MainActor [weak self] in
@@ -72,7 +68,7 @@ final class Screenshots {
                     self.countdown = nil
                 }
                 // 从菜单命令或相机启动时，给收起动画留出时间。
-                if windows.isEmpty { try await Task.sleep(nanoseconds: 90_000_000) }
+                if waitForDismissal { try await Task.sleep(nanoseconds: 90_000_000) }
                 let displays = NSScreen.screens.compactMap(ShotDisplay.init)
                 let scenes = try await self.capture(displays, self.prefs.excluded, windows)
                 guard token == self.generation else { return }
@@ -205,6 +201,7 @@ final class Screenshots {
                                 canPickScreen: canPickScreen, zoomable: zoomable)
         canvas.select(mode)
         panel.contentView = canvas
+        panel.delegate = canvas
         canvas.onCancel = { [weak self] in self?.cancel() }
         canvas.onCopyColor = { [weak self, weak canvas] value in
             self?.copyText(value, dismiss: canvas?.area == nil)
@@ -287,6 +284,7 @@ final class Screenshots {
     }
 
     private func hideCanvases() {
+        guard !panels.isEmpty else { return }
         for panel in panels {
             (panel.contentView as? ShotCanvas)?.translation?.stop()
             panel.orderOut(nil)
