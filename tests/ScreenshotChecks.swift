@@ -464,7 +464,11 @@ private func testShotController(_ prefs: Preferences, _ picture: CGImage) throws
     second.perform(.copy)
     board.clearContents()
     board.setString("newer",forType:.string)
-    check(waitFor { !shots.isActive } && board.string(forType:.string)=="newer" &&
+    let finished = waitFor { !shots.isActive }
+    // 同名剪贴板共用 AppKit 的类型缓存，等监听器读完再从主线程取字符串。
+    var monitorReady = false
+    monitor.synchronized { monitorReady = true }
+    check(finished && waitFor { monitorReady } && board.string(forType:.string)=="newer" &&
           errors.last==tr("error.changed"), "等待编码时不覆盖新复制的内容")
     monitor.stop()
     let paused = captured.count

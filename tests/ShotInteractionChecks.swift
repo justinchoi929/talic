@@ -45,7 +45,20 @@ func testShotInteractions() throws {
         canvas.mouseMoved(with: shotEvent(canvas, .mouseMoved, x, y))
         canvas.layoutSubtreeIfNeeded()
     }
-    point(270, 210)
+    func refreshedCursor(_ x: CGFloat, _ y: CGFloat) -> NSCursor {
+        let event = NSEvent.enterExitEvent(with: .cursorUpdate, location: canvas.convert(CGPoint(x: x, y: y), to: nil),
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+            context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+        canvas.cursorUpdate(with: event)
+        return NSCursor.current
+    }
+    // 慢移时，放大镜每次挪动后 AppKit 都可能单独刷新一次光标。
+    let stable = (259...270).map { step in
+        let x = CGFloat(step)
+        point(x, 210)
+        return NSCursor.current == .crosshair && refreshedCursor(x, 210) == .crosshair
+    }
+    check(stable.allSatisfy { $0 }, "逐点移动放大镜后仍是十字光标")
     try snapshot(canvas, "snap")
     let titles = canvas.modes.subviews.compactMap { ($0 as? ShotButton)?.title }
     check(!titles.contains(tr("shot.area")) && !titles.contains(tr("shot.window")), "普通截图不需要区分选区和窗口")
@@ -61,6 +74,8 @@ func testShotInteractions() throws {
     _ = canvas.key(shotKey(8, "c", .shift))
     check(copied == ["#FFFFFF", "rgb(255, 255, 255)"] && output.isEmpty, "选取前可直接复制 HEX 或 RGB")
     point(canvas.modes.frame.midX, canvas.modes.frame.midY)
+    check(refreshedCursor(canvas.modes.frame.midX, canvas.modes.frame.midY) == .arrow, "截图工具栏使用箭头")
+    check(refreshedCursor(450, 220) == .crosshair, "离开工具栏恢复十字")
     _ = canvas.key(shotKey(8, "c"))
     check(canvas.loupe.isHidden && copied.count == 2, "工具栏上不复制上个像素")
     if !windows.isEmpty {
@@ -97,6 +112,11 @@ func testShotInteractions() throws {
     }
     dragShot(canvas, 62, 85, 720, 440)
     let selection = canvas.area
+    check(refreshedCursor(340, 210) == .openHand && refreshedCursor(391, 85) == .resizeUpDown,
+          "选区内部和控制点分别保留手形和缩放光标")
+    canvas.mouseDown(with: shotEvent(canvas, .leftMouseDown, 340, 210))
+    check(refreshedCursor(340, 210) == .closedHand, "拖动选区时刷新不松开手形")
+    canvas.mouseUp(with: shotEvent(canvas, .leftMouseUp, 340, 210))
     let text = canvas.toolbar.tools[.text]!
     check(text.title == "T" && text.glyph == nil, "中英文文字按钮都显示 T")
     text.tap?()
@@ -107,6 +127,7 @@ func testShotInteractions() throws {
     check(canvas.field == nil && canvas.marks.isEmpty, "取消空文字框不增加标注")
     dragShot(canvas, 422, 154, 608, 308)
     guard let editor = canvas.field else { check(false, "开始编辑文字框"); return }
+    check(refreshedCursor(450, 205) == .iBeam, "输入文字时保留文本光标")
     let contents = "会议改到周五下午三点，在二楼会议室。"
     editor.insertText(contents, replacementRange: NSRange(location: 0, length: 0))
     _ = canvas.key(shotKey(36, "\r", .shift))
@@ -142,6 +163,7 @@ func testShotInteractions() throws {
     check(canvas.toolbar.picker.glyph == "eyedropper", "标注栏可直接进入取色")
     canvas.toolbar.picker.tap?()
     point(420, 42)
+    check(refreshedCursor(420, 42) == .crosshair, "滴管取色时十字光标保持稳定")
     let sampled = canvas.loupe.color
     check(sampled != nil && canvas.toolbar.pickingColor && guide.isHidden, "可吸取选区外的原始颜色")
     try snapshot(canvas, "picker")

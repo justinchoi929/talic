@@ -86,6 +86,8 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
         add(guide, modes, toolbar, loupe, hint)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited,
                                         .inVisibleRect, .enabledDuringMouseDrag], owner: self))
+        // 跨屏移动需要 activeAlways，但它不接收 cursorUpdate。
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .cursorUpdate, .inVisibleRect], owner: self))
         if let zoom {
             addSubview(zoom, positioned: .below, relativeTo: hint)
             zoom.changed = { [weak self] in
@@ -254,7 +256,7 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
     private func moveCursor(_ point: CGPoint) {
         let onControls = (!toolbar.isHidden && toolbar.frame.contains(point)) ||
                          (!modes.isHidden && modes.frame.contains(point))
-        if onControls || busy || zoom?.frame.contains(point) == true || zoom?.hitsThumb(point) == true ||
+        if onControls || busy || translation != nil || zoom?.frame.contains(point) == true || zoom?.hitsThumb(point) == true ||
             recording?.frame.contains(point) == true ||
             (mode == .record && scope != .area) { NSCursor.arrow.set(); return }
         if let zoom, !zoom.viewport.insetBy(dx: -6, dy: -6).contains(point) { NSCursor.arrow.set(); return }
@@ -267,6 +269,12 @@ final class ShotCanvas: TopView, NSTextViewDelegate {
             if toolbar.tool != nil { NSCursor.crosshair.set() }
             else { NSCursor.openHand.set() }
         } else { NSCursor.crosshair.set() }
+    }
+
+    // 放大镜移动后 AppKit 还会刷新光标。拖动时沿用按下时的手形或调整光标。
+    override func cursorUpdate(with event: NSEvent) {
+        guard drag == nil, pan == nil else { return }
+        moveCursor(convert(event.locationInWindow, from: nil))
     }
 
     override func mouseEntered(with event: NSEvent) {
