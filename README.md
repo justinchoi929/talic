@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/lineknit/talic/releases/download/v0.3.0/Talic-0.3.0.dmg">Download Talic</a></strong> ·
+  <strong><a href="https://github.com/lineknit/talic/releases/download/v0.3.1/Talic-0.3.1.dmg">Download Talic</a></strong> ·
   <a href="#installation-guide">Installation Guide</a>
 </p>
 
